@@ -211,8 +211,8 @@ class GameView(
     }
 
     private fun drawMonsters(g: Graphics2D) {
-        val areaTop = 108
-        val areaBottom = height - 320
+        val areaTop = 104
+        val areaBottom = height - 340
         if (engine.monsters.isEmpty()) {
             g.font = Font("Microsoft YaHei", Font.PLAIN, 15)
             g.color = Color(0x88, 0x88, 0x88)
@@ -241,6 +241,9 @@ class GameView(
             }
 
             drawMonsterBody(g, cx, centerY, m)
+            // 名字/属性/血条统一垫一块半透明底板，避免和走廊门框叠在一起显乱
+            g.color = Color(0x0C, 0x0C, 0x0C, 150)
+            g.fill(RoundRectangle2D.Float((cx - 72).toFloat(), (centerY + 70).toFloat(), 144f, 62f, 8f, 8f))
             g.font = Font("Microsoft YaHei", Font.BOLD, 13)
             val nameW = g.fontMetrics.stringWidth(m.name)
             g.color = Color(0xF0, 0xE0, 0xD0)
@@ -317,7 +320,7 @@ class GameView(
     private fun drawEventBar(g: Graphics2D) {
         val w = min(width - 240, 720)
         val x = (width - w) / 2
-        val y = height - 306
+        val y = height - 318
         val alpha = eventAlpha()
         val base = Color(0x10, 0x10, 0x10)
         g.color = Color(base.red, base.green, base.blue, (200 * alpha).toInt())
@@ -990,8 +993,8 @@ class GameView(
         if (n == 0) return -1
         val spacing = 190
         val startX = width / 2 - (n - 1) * spacing / 2
-        val areaTop = 108
-        val areaBottom = height - 320
+        val areaTop = 104
+        val areaBottom = height - 340
         val cy = (areaTop + areaBottom) / 2 + 10
         for (i in 0 until n) {
             val cx = startX + i * spacing
@@ -1075,10 +1078,15 @@ class GameView(
             var bx = px + (pw - totalW) / 2
             for (i in cards.indices) {
                 if (inRect(x, y, bx.toInt() + 16, py + 104 + (ch - 44).toInt(), (cw - 32).toInt(), 32)) {
+                    // 先取快照：buyEquipment 会从 merchantStock 删除元素，再按下标访问会越界
+                    val picked = cards.getOrNull(i)
+                    if (picked == null) { shopHint = "这件已经卖掉了"; repaint(); return }
+                    val pickedName = picked.name
+                    val pickedPrice = picked.price
                     when (engine.buyEquipment(i)) {
-                        0 -> { shopHint = "买下并装备了 ${cards[i].name}"; pushMessage("装备了 ${cards[i].name}") }
-                        1 -> shopHint = "金币不足（需要 ${cards[i].price} 金）"
-                        2 -> shopHint = "装备槽已满（${MAX_EQUIP}/$MAX_EQUIP）"
+                        0 -> { shopHint = "买下并装备了 $pickedName"; pushMessage("装备了 $pickedName") }
+                        1 -> shopHint = "金币不足（需要 $pickedPrice 金）"
+                        2 -> shopHint = "装备槽已满（$MAX_EQUIP/$MAX_EQUIP）"
                         else -> shopHint = "这件已经卖掉了"
                     }
                     if (engine.merchantStock.isEmpty()) merchantOpen = false

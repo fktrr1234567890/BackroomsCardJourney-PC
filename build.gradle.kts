@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.backrooms"
-version = "0.1.0-beta4"
+version = "0.1.0-beta5"
 
 repositories {
     mavenCentral()
