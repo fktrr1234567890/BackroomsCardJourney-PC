@@ -32,7 +32,7 @@ import javax.swing.SwingConstants
 import javax.swing.Timer
 import javax.swing.border.EmptyBorder
 
-internal const val APP_VERSION = "0.1.0-beta5"
+internal const val APP_VERSION = "0.9.9"
 private const val ADMIN_PASSWORD = "15807050240"
 private const val ADMIN_TAP_COUNT = 7
 
@@ -64,6 +64,16 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private var soundVol = 80
     internal var dimLevel = 0
     private var currentTheme = -1
+    /** 动画总开关：按钮弹动、怪物晃动、受伤吼叫都受它控制 */
+    internal var animationOn = true
+    /** 界面语言：zh / en */
+    internal var language = "zh"
+    /** 渲染分辨率百分比 */
+    internal var resolutionScale = 100
+    /** 电脑屏幕模式：windowed / fullscreen / borderless */
+    internal var screenMode = "windowed"
+    /** 性能倾向：省电 / 均衡 / 画质 */
+    internal var powerMode = "均衡"
 
     private var adminGate = false
     internal var adminActive = false
@@ -161,7 +171,20 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         b.font = Font("Microsoft YaHei", Font.BOLD, 13)
         b.isFocusPainted = false
         b.margin = Insets(6, 10, 6, 10)
-        b.addActionListener { onClick() }
+        b.addActionListener {
+            if (soundVol > 0) SoundFx.click()
+            onClick()
+        }
+        b.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mouseEntered(e: java.awt.event.MouseEvent) {
+                if (soundVol > 0) SoundFx.hover()
+                b.border = BorderFactory.createLineBorder(C_ACCENT, 2)
+            }
+            override fun mouseExited(e: java.awt.event.MouseEvent) {
+                b.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
+            }
+        })
+        b.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
         return b
     }
 
@@ -216,7 +239,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     private fun spacer(h: Int): Component = Box.createRigidArea(Dimension(1, h))
 
-    private fun setScreen(name: String, panel: JPanel, scene: Boolean) {
+    private fun setScreen(name: String, panel: javax.swing.JComponent, scene: Boolean) {
         screen = name
         screens.removeAll()
         screens.add(panel, BorderLayout.CENTER)
@@ -244,9 +267,55 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     // ---------- 设置与存档 ----------
 
     private fun loadSettings() {
-        musicVol = 70
-        soundVol = 80
-        dimLevel = 0
+        val p = java.util.prefs.Preferences.userNodeForPackage(MainWindow::class.java)
+        musicVol = p.getInt("musicVol", 70)
+        soundVol = p.getInt("soundVol", 80)
+        dimLevel = p.getInt("dimLevel", 0)
+        animationOn = p.getBoolean("animationOn", true)
+        language = p.get("language", "zh")
+        resolutionScale = p.getInt("resolutionScale", 100)
+        screenMode = p.get("screenMode", "windowed")
+        powerMode = p.get("powerMode", "均衡")
+        SoundFx.volume = soundVol
+        applyScreenMode(screenMode)
+    }
+
+    private fun saveSettings() {
+        val p = java.util.prefs.Preferences.userNodeForPackage(MainWindow::class.java)
+        p.putInt("musicVol", musicVol)
+        p.putInt("soundVol", soundVol)
+        p.putInt("dimLevel", dimLevel)
+        p.putBoolean("animationOn", animationOn)
+        p.put("language", language)
+        p.putInt("resolutionScale", resolutionScale)
+        p.put("screenMode", screenMode)
+        p.put("powerMode", powerMode)
+    }
+
+    /** 电脑屏幕模式：全屏窗口=最大化且无边框；全屏=独占；窗口=普通 */
+    private fun applyScreenMode(mode: String) {
+        if (!isDisplayable) return
+        when (mode) {
+            "fullscreen" -> {
+                graphicsConfiguration?.device?.fullScreenWindow = this
+            }
+            "borderless" -> {
+                graphicsConfiguration?.device?.fullScreenWindow = null
+                extendedState = JFrame.MAXIMIZED_BOTH
+            }
+            else -> {
+                graphicsConfiguration?.device?.fullScreenWindow = null
+                extendedState = JFrame.NORMAL
+                setSize(1120, 780)
+                setLocationRelativeTo(null)
+            }
+        }
+    }
+
+    internal fun toggleFullscreen() {
+        screenMode = if (screenMode == "fullscreen") "windowed" else "fullscreen"
+        applyScreenMode(screenMode)
+        saveSettings()
     }
 
     private fun loadSave(): Properties? {
@@ -376,24 +445,27 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private fun showMainMenu() {
         stage.showScene = true
         stage.renderer.setScene(0, 0)
+        val en = language == "en"
+        val wrap = panel(C_BG, false)
+        wrap.layout = BorderLayout(26, 0)
+        wrap.border = EmptyBorder(38, 52, 22, 40)
+
+        // 左侧：标题 + 主菜单按钮
         val root = panel(C_BG, false)
         root.layout = BoxLayout(root, BoxLayout.Y_AXIS)
-        root.border = EmptyBorder(40, 56, 24, 56)
-
-        val title = label("后室卡牌之旅", 46, C_ACCENT, true)
+        val title = label(if (en) "Backrooms Card Journey" else "后室卡牌之旅", if (en) 36 else 46, C_ACCENT, true)
         title.alignmentX = Component.LEFT_ALIGNMENT
         root.add(title)
-
-        val sub = label("BACKROOMS CARD JOURNEY  ·  v$APP_VERSION  ·  30 层 + 无限模式", 12, Color(0xA8, 0xA8, 0xA8))
+        val sub = label("BACKROOMS CARD JOURNEY  ·  v$APP_VERSION  ·  前室 + 30 层 + 无限", 12, Color(0xA8, 0xA8, 0xA8))
         sub.alignmentX = Component.LEFT_ALIGNMENT
         root.add(sub)
-        root.add(spacer(34))
+        root.add(spacer(30))
 
         fun menuItem(text: String, onClick: () -> Unit) {
             val b = JButton(text)
             b.font = Font("Microsoft YaHei", Font.BOLD, 18)
             b.foreground = C_TEXT
-            b.background = Color(0x14, 0x14, 0x14, 225)
+            b.background = Color(0x14, 0x14, 0x14, 220)
             b.isOpaque = true
             b.isFocusPainted = false
             b.border = BorderFactory.createCompoundBorder(
@@ -402,26 +474,133 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             )
             b.horizontalAlignment = SwingConstants.LEFT
             b.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-            b.addActionListener { onClick() }
+            b.addActionListener { if (soundVol > 0) SoundFx.click(); onClick() }
+            b.addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mouseEntered(e: java.awt.event.MouseEvent) {
+                    if (soundVol > 0) SoundFx.hover()
+                    b.background = Color(0x26, 0x22, 0x16)
+                }
+                override fun mouseExited(e: java.awt.event.MouseEvent) { b.background = Color(0x14, 0x14, 0x14, 220) }
+            })
             b.alignmentX = Component.LEFT_ALIGNMENT
-            b.maximumSize = Dimension(380, 56)
-            b.preferredSize = Dimension(380, 56)
+            b.maximumSize = Dimension(380, 54)
+            b.preferredSize = Dimension(380, 54)
             root.add(b)
-            root.add(spacer(14))
+            root.add(spacer(12))
         }
 
-        menuItem("开始") { beginGameFlow() }
-        menuItem("继续") { continueGame() }
-        menuItem("选项") { showSettings() }
-        menuItem("教程") { showTutorial() }
-        menuItem("退出") { dispose() }
+        menuItem(if (en) "Start · Prologue" else "开始 · 前室教学") { beginGameFlow() }
+        menuItem(if (en) "Continue" else "继续") { continueGame() }
+        menuItem(if (en) "Minigame · Memory Hall" else "小游戏 · 记忆回廊") { showMinigame() }
+        menuItem(if (en) "Options" else "选项") { showSettings() }
+        menuItem(if (en) "Tutorial · 6 pages" else "教程 · 6 页") { showTutorial() }
+        menuItem(if (en) "Update News" else "更新公告") { showAnnouncement() }
+        menuItem(if (en) "Exit" else "退出") { dispose() }
 
         root.add(Box.createVerticalGlue())
-        val ver = label("版本 v$APP_VERSION", 11, Color(0x88, 0x88, 0x88))
+        val ver = label("版本 v$APP_VERSION  ·  下一版 1.0.0 正式版", 11, Color(0x88, 0x88, 0x88))
         ver.alignmentX = Component.LEFT_ALIGNMENT
         root.add(ver)
+        wrap.add(root, BorderLayout.WEST)
 
-        setScreen("menu", root, true)
+        // 右侧：公告 + 小游戏入口 + 仓库下载二维码
+        val side = GlassPanel(Color(0x08, 0x08, 0x08, 210))
+        side.layout = BoxLayout(side, BoxLayout.Y_AXIS)
+        side.border = EmptyBorder(18, 20, 18, 20)
+        side.preferredSize = Dimension(330, 640)
+        side.maximumSize = Dimension(330, 2000)
+
+        val annTitle = label("更新公告 · v$APP_VERSION", 16, C_ACCENT, true)
+        annTitle.alignmentX = Component.LEFT_ALIGNMENT
+        side.add(annTitle)
+        side.add(spacer(8))
+        val ann = label("""<html><div style='width:280px'>
+<b>下一版 1.0.0 为正式版。</b><br><br>
+· 角色选择 / 主菜单右侧重做<br>
+· 战斗 HUD：预计承伤、怪物技能、受伤吼叫<br>
+· 按钮弹动、主角摇晃、怪物呼吸动画<br>
+· 教程重写为 6 页，新增「前室」新手关<br>
+· 选项新增功率 / 分辨率 / 中英 / 动画 / 屏幕模式<br>
+· 怪物与卡牌重平衡，事件与怪物扩容<br>
+· 无限模式异常因子、关卡顺序微调<br>
+· 主菜单小游戏「记忆回廊」<br>
+· 电脑快捷键与手柄 L1/L2 支持<br>
+· 画面去除黑线，增加雾气 / 暗角 / 闪烁
+</div></html>""", 12, Color(0xD8, 0xD8, 0xD8))
+        ann.alignmentX = Component.LEFT_ALIGNMENT
+        side.add(ann)
+        side.add(spacer(12))
+
+        val mini = JButton("玩一局 · 记忆回廊")
+        mini.font = Font("Microsoft YaHei", Font.BOLD, 14)
+        mini.background = Color(0x2A, 0x22, 0x10)
+        mini.foreground = C_ACCENT
+        mini.isOpaque = true
+        mini.isFocusPainted = false
+        mini.alignmentX = Component.LEFT_ALIGNMENT
+        mini.maximumSize = Dimension(280, 42)
+        mini.preferredSize = Dimension(280, 42)
+        mini.addActionListener { if (soundVol > 0) SoundFx.click(); showMinigame() }
+        side.add(mini)
+        side.add(spacer(14))
+
+        val qrTitle = label("扫码下载 · GitHub Releases", 12, C_TEXT, true)
+        qrTitle.alignmentX = Component.LEFT_ALIGNMENT
+        side.add(qrTitle)
+        side.add(spacer(6))
+        val qr = try {
+            val url = javaClass.classLoader.getResource("qr_repo.png")
+            if (url != null) {
+                val img = javax.imageio.ImageIO.read(url)
+                JLabel(javax.swing.ImageIcon(img.getScaledInstance(150, 150, java.awt.Image.SCALE_SMOOTH)))
+            } else label("二维码资源缺失", 11, C_DIM)
+        } catch (e: Exception) { label("二维码资源缺失", 11, C_DIM) }
+        qr.alignmentX = Component.LEFT_ALIGNMENT
+        side.add(qr)
+        side.add(spacer(6))
+        val qrHint = label("github.com/fktrr1234567890/BackroomsCardJourney-PC/releases", 9, C_DIM)
+        qrHint.alignmentX = Component.LEFT_ALIGNMENT
+        side.add(qrHint)
+        side.add(Box.createVerticalGlue())
+
+        wrap.add(side, BorderLayout.CENTER)
+        setScreen("menu", wrap, true)
+    }
+
+    /** 更新公告独立窗口，方便从主菜单随时回看 */
+    private fun showAnnouncement() {
+        val dlg = javax.swing.JDialog(this, "更新公告 v$APP_VERSION", true)
+        val area = javax.swing.JTextArea()
+        area.isEditable = false
+        area.lineWrap = true
+        area.wrapStyleWord = true
+        area.background = Color(0x12, 0x12, 0x12)
+        area.foreground = Color(0xE8, 0xE8, 0xE8)
+        area.font = Font("Microsoft YaHei", Font.PLAIN, 14)
+        area.border = EmptyBorder(16, 18, 16, 18)
+        area.text = """后室卡牌之旅 v$APP_VERSION 更新公告
+
+下一版 1.0.0 将会是正式版。
+
+1. 角色选择与主菜单右侧画面重做，去掉多余黑线，加入雾气、暗角与灯光闪烁。
+2. 战斗界面新增“本回合预计承伤”、怪物技能标签与目标高亮，怪物受伤会吼叫。
+3. 所有按钮点击弹动，主角行走/奔跑摇晃，怪物呼吸摆动，卡牌悬浮。
+4. 教程重写为 6 页分页；新增「前室 · 现实」新手关，教程结束后进入 Level 0。
+5. 选项新增：功率、分辨率、中英语言、动画开关；电脑端新增全屏窗口/全屏/窗口。
+6. 怪物强度重新平衡：前期更硬、后期不再离谱；卡牌数值整体下调，不能随手秒怪。
+7. 新增 10 种怪物、8 种事件场景、6 种事件结果；特殊层与无限模式加入异常因子。
+8. 关卡顺序后段轻微打乱；无限模式每 4 轮抽一个异常因子。
+9. 主菜单新增小游戏「记忆回廊」；新增更新公告入口。
+10. 电脑快捷键：1~9 选牌、Q/E 切换目标、空格结束回合、B 背包、M 菜单、F11 全屏。
+11. 手柄支持（手机 + 电脑）：A 确认、B 返回、X 出牌、Y 结束回合、L1/R1 切换目标、L2/R2 翻页。
+12. 修复手机端点开卡牌后必须点原位置才能出牌的问题。
+"""
+        val sp = javax.swing.JScrollPane(area)
+        sp.border = BorderFactory.createEmptyBorder()
+        dlg.contentPane = sp
+        dlg.setSize(640, 620)
+        dlg.setLocationRelativeTo(this)
+        dlg.isVisible = true
     }
 
     private fun beginGameFlow() {
@@ -485,27 +664,120 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         showCharacterSelect()
     }
 
+    /** 主菜单小游戏：记忆回廊（6 对符号，12 张牌，独立于主游戏） */
+    private fun showMinigame() {
+        val dlg = javax.swing.JDialog(this, "小游戏 · 记忆回廊", true)
+        dlg.layout = BorderLayout(0, 10)
+        val head = label("点两张相同的牌配对；全部配对成功即通关。", 13, C_ACCENT, true)
+        head.border = EmptyBorder(12, 14, 0, 14)
+        dlg.add(head, BorderLayout.NORTH)
+        val grid = JPanel(GridLayout(3, 4, 10, 10))
+        grid.isOpaque = false
+        grid.border = EmptyBorder(8, 14, 14, 14)
+        val symbols = listOf("👁", "🕯", "🔑", "🚪", "🩸", "📼")
+        val deck = (symbols + symbols).shuffled()
+        val opened = mutableListOf<Int>()
+        var matched = 0
+        var moves = 0
+        val buttons = ArrayList<JButton>()
+        fun resetHidden(i: Int) {
+            buttons[i].text = "?"
+            buttons[i].background = Color(0x1B, 0x1B, 0x1B)
+        }
+        for (i in deck.indices) {
+            val b = JButton("?")
+            b.font = Font("Microsoft YaHei", Font.BOLD, 30)
+            b.background = Color(0x1B, 0x1B, 0x1B)
+            b.foreground = C_ACCENT
+            b.isOpaque = true
+            b.isFocusPainted = false
+            b.addActionListener {
+                if (soundVol > 0) SoundFx.click()
+                if (b.text != "?" || opened.contains(i)) return@addActionListener
+                b.text = deck[i]
+                opened.add(i)
+                if (opened.size == 2) {
+                    moves++
+                    val a = opened[0]; val c = opened[1]
+                    if (deck[a] == deck[c]) {
+                        buttons[a].background = Color(0x1E, 0x3A, 0x24)
+                        buttons[c].background = Color(0x1E, 0x3A, 0x24)
+                        matched += 2
+                        opened.clear()
+                        if (matched == deck.size) {
+                            if (soundVol > 0) SoundFx.heartbeat()
+                            info("记忆回廊", "全部配对成功！用了 $moves 步。\n下一版正式版见。")
+                        }
+                    } else {
+                        javax.swing.Timer(650) {
+                            resetHidden(a); resetHidden(c); opened.clear()
+                        }.apply { isRepeats = false; start() }
+                    }
+                }
+            }
+            buttons.add(b)
+            grid.add(b)
+        }
+        dlg.add(grid, BorderLayout.CENTER)
+        val foot = label("记忆回廊 · 主菜单分支小游戏", 10, C_DIM)
+        foot.border = EmptyBorder(0, 14, 10, 14)
+        dlg.add(foot, BorderLayout.SOUTH)
+        dlg.setSize(520, 430)
+        dlg.setLocationRelativeTo(this)
+        dlg.isVisible = true
+    }
+
     private fun showCharacterSelect() {
-        val root = panel(C_BG, true)
-        root.layout = BoxLayout(root, BoxLayout.Y_AXIS)
-        root.border = EmptyBorder(24, 32, 24, 32)
+        val root = panel(C_BG, false)
+        root.layout = BorderLayout(0, 12)
+        root.border = EmptyBorder(22, 30, 20, 30)
 
-        root.add(label("选择角色", 26, C_ACCENT, true))
-        root.add(spacer(12))
+        val head = panel(C_BG, false)
+        head.layout = BoxLayout(head, BoxLayout.Y_AXIS)
+        head.add(label("选择角色", 27, C_ACCENT, true))
+        head.add(label("每个角色有不同初始加成；锁定角色按通关进度解锁", 11, C_DIM))
+        root.add(head, BorderLayout.NORTH)
 
-        val list = panel(C_BG)
-        list.layout = BoxLayout(list, BoxLayout.Y_AXIS)
+        val list = panel(C_BG, false)
+        list.layout = GridLayout(0, 3, 12, 12)
         val maxUnlock = loadSave()?.getProperty("max_level", "0")?.toIntOrNull() ?: 0
         val infScore = loadSave()?.getProperty("best_inf_score", "0")?.toIntOrNull() ?: 0
 
-        for (c in engine.characters) {
+        val accent = listOf(
+            Color(0xE8, 0xC5, 0x47), Color(0x66, 0xBB, 0x6A), Color(0xF0, 0xB4, 0x5A),
+            Color(0x4F, 0xC3, 0xF7), Color(0xE0, 0x5A, 0x5A), Color(0x9C, 0x7A, 0xE0),
+            Color(0x5F, 0xC9, 0xB0), Color(0xE0, 0x8A, 0xC0), Color(0xD0, 0x6A, 0x3A),
+            Color(0xB0, 0xC4, 0xE0), Color(0xF5, 0xE0, 0x8A), Color(0x8A, 0xE0, 0xD0)
+        )
+        for ((ci, c) in engine.characters.withIndex()) {
             val unlocked = when {
                 c.unlockAt == -1 -> true
                 c.unlockAt == -2 -> infScore >= 3
                 else -> maxUnlock >= c.unlockAt
             }
-            val text = if (unlocked) "${c.name}（${c.desc}）" else "${c.name}（需通关第${c.unlockAt}关）"
-            val b = button(text, if (unlocked) C_PANEL2 else Color(0x11, 0x11, 0x11), if (unlocked) C_TEXT else C_DIM) {
+            val box = GlassPanel(Color(0x10, 0x10, 0x10, 215))
+            box.layout = BoxLayout(box, BoxLayout.Y_AXIS)
+            box.border = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(if (unlocked) accent[ci % accent.size].darker() else Color(0x33, 0x33, 0x33), 1),
+                EmptyBorder(12, 12, 12, 12)
+            )
+            val nm = label(c.name, 18, if (unlocked) accent[ci % accent.size] else C_DIM, true)
+            nm.alignmentX = Component.LEFT_ALIGNMENT
+            box.add(nm)
+            val bon = when {
+                c.maxHpBonus > 0 -> "生命 +${c.maxHpBonus}"
+                c.coinBonus > 0 -> "初始金币 +${c.coinBonus}"
+                c.startItem -> "自带一件道具"
+                else -> "均衡型，无额外加成"
+            }
+            val b1 = label(bon, 12, C_TEXT)
+            b1.alignmentX = Component.LEFT_ALIGNMENT
+            box.add(b1)
+            val b2 = label(if (unlocked) c.desc else "需通关第 ${c.unlockAt} 关", 10, C_DIM)
+            b2.alignmentX = Component.LEFT_ALIGNMENT
+            box.add(b2)
+            box.add(Box.createVerticalGlue())
+            val pick = button(if (unlocked) "选择 ${c.name}" else "未解锁", if (unlocked) Color(0x18, 0x18, 0x18) else Color(0x14, 0x14, 0x14), if (unlocked) C_TEXT else C_DIM) {
                 if (unlocked) {
                     engine.newGame(c)
                     saveGame()
@@ -515,11 +787,11 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
                     info("角色未解锁", "需要先通关第 ${c.unlockAt} 关")
                 }
             }
-            b.alignmentX = Component.CENTER_ALIGNMENT
-            b.maximumSize = Dimension(680, 44)
-            b.preferredSize = Dimension(680, 44)
-            list.add(b)
-            list.add(spacer(8))
+            pick.alignmentX = Component.LEFT_ALIGNMENT
+            pick.maximumSize = Dimension(Int.MAX_VALUE, 38)
+            pick.preferredSize = Dimension(240, 38)
+            box.add(pick)
+            list.add(box)
         }
 
         root.add(JScrollPane(list).apply {
@@ -527,13 +799,20 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             viewport.isOpaque = false
             border = BorderFactory.createEmptyBorder()
             horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
-        })
-        root.add(spacer(12))
-        val back = button("返回", C_PANEL2, C_TEXT) { publishProgress(); showMainMenu() }
-        back.alignmentX = Component.CENTER_ALIGNMENT
-        back.preferredSize = Dimension(680, 44)
-        back.maximumSize = Dimension(680, 44)
-        root.add(back)
+            verticalScrollBarPolicy = JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED
+        }, BorderLayout.CENTER)
+
+        val foot = JPanel(BorderLayout())
+        foot.isOpaque = false
+        val back = button("返回主菜单", C_PANEL2, C_TEXT) { publishProgress(); showMainMenu() }
+        back.preferredSize = Dimension(200, 40)
+        foot.add(back, BorderLayout.WEST)
+        if (adminActive) {
+            val adm = button("管理员面板", Color(0x2A, 0x22, 0x10), C_ACCENT) { showAdminPanel() }
+            adm.preferredSize = Dimension(200, 40)
+            foot.add(adm, BorderLayout.EAST)
+        }
+        root.add(foot, BorderLayout.SOUTH)
 
         setScreen("char", root, false)
     }
@@ -1095,75 +1374,132 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
         val root = panel(C_BG, false)
         root.layout = BoxLayout(root, BoxLayout.Y_AXIS)
-        root.border = EmptyBorder(36, 56, 26, 56)
+        root.border = EmptyBorder(28, 48, 24, 48)
 
-        val title = label("选项", 40, C_ACCENT, true)
+        val title = label("选项", 36, C_ACCENT, true)
         title.alignmentX = Component.LEFT_ALIGNMENT
         root.add(title)
-        root.add(spacer(28))
+        root.add(spacer(18))
 
         fun slider(label: String, value0: Int, onChange: (Int) -> Unit): JSlider {
             val cap = JLabel("$label  ${value0}%")
             cap.foreground = C_TEXT
-            cap.font = Font("Microsoft YaHei", Font.BOLD, 15)
+            cap.font = Font("Microsoft YaHei", Font.BOLD, 14)
             cap.alignmentX = Component.LEFT_ALIGNMENT
             root.add(cap)
-            root.add(spacer(4))
+            root.add(spacer(2))
             val sl = JSlider(0, 100, value0)
             sl.isOpaque = false
             sl.foreground = C_ACCENT
             sl.background = Color(0x22, 0x22, 0x22)
-            sl.maximumSize = Dimension(620, 46)
-            sl.preferredSize = Dimension(620, 46)
+            sl.maximumSize = Dimension(600, 40)
+            sl.preferredSize = Dimension(600, 40)
             sl.alignmentX = Component.LEFT_ALIGNMENT
             sl.addChangeListener {
                 cap.text = "$label  ${sl.value}%"
                 onChange(sl.value)
+                saveSettings()
             }
             root.add(sl)
-            root.add(spacer(14))
+            root.add(spacer(8))
             return sl
+        }
+
+        fun combo(label: String, options: Array<String>, selected: String, onChange: (String) -> Unit) {
+            val row = JPanel(BorderLayout(12, 0))
+            row.isOpaque = false
+            row.maximumSize = Dimension(600, 38)
+            row.alignmentX = Component.LEFT_ALIGNMENT
+            val cap = label(label, 13, C_TEXT, true)
+            cap.preferredSize = Dimension(120, 30)
+            row.add(cap, BorderLayout.WEST)
+            val cb = javax.swing.JComboBox(options)
+            cb.selectedItem = selected
+            cb.background = Color(0x1B, 0x1B, 0x1B)
+            cb.foreground = C_TEXT
+            cb.addActionListener { onChange(cb.selectedItem as String); saveSettings() }
+            row.add(cb, BorderLayout.CENTER)
+            root.add(row)
+            root.add(spacer(8))
         }
 
         slider("音乐", musicVol) { v ->
             musicVol = v
-            if (v == 0) {
-                music.stop(); currentTheme = -1
-            } else if (screen == "game") syncMusic(true)
+            SoundFx.volume = soundVol
+            if (v == 0) { music.stop(); currentTheme = -1 } else if (screen == "game") syncMusic(true)
         }
-        slider("音效", soundVol) { v -> soundVol = v }
+        slider("音效", soundVol) { v -> soundVol = v; SoundFx.volume = v; if (v > 0) SoundFx.click() }
         slider("亮度", 100 - dimLevel) { v ->
             dimLevel = 100 - v
             stage.dim = if (screen == "game") dimLevel else 0
             stage.repaint()
             gameView?.repaint()
         }
+        slider("分辨率", resolutionScale) { v ->
+            resolutionScale = v
+            val w = (1120 * v / 100).coerceAtLeast(900)
+            val h = (780 * v / 100).coerceAtLeast(620)
+            setSize(w, h)
+            setLocationRelativeTo(null)
+        }
 
-        root.add(spacer(12))
+        root.add(spacer(6))
+        combo("功率", arrayOf("省电", "均衡", "画质"), powerMode) { v ->
+            powerMode = v
+            // 省电：降低动画刷新；画质：提高渲染优先级
+            gameView?.setPowerMode(v)
+        }
+        combo("语言", arrayOf("中文", "English"), if (language == "en") "English" else "中文") { v ->
+            language = if (v == "English") "en" else "zh"
+            showSettings()
+        }
+        combo("屏幕", arrayOf("窗口", "全屏窗口", "全屏"), when (screenMode) {
+            "fullscreen" -> "全屏"; "borderless" -> "全屏窗口"; else -> "窗口"
+        }) { v ->
+            screenMode = when (v) { "全屏" -> "fullscreen"; "全屏窗口" -> "borderless"; else -> "windowed" }
+            applyScreenMode(screenMode)
+        }
+
+        val animBox = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0))
+        animBox.isOpaque = false
+        animBox.maximumSize = Dimension(600, 36)
+        animBox.alignmentX = Component.LEFT_ALIGNMENT
+        val cb = javax.swing.JCheckBox("使用动画（按钮弹动 / 怪物晃动 / 受伤吼叫）", animationOn)
+        cb.isOpaque = false
+        cb.foreground = C_TEXT
+        cb.font = Font("Microsoft YaHei", Font.PLAIN, 13)
+        cb.addActionListener {
+            animationOn = cb.isSelected
+            gameView?.animationEnabled = animationOn
+            saveSettings()
+        }
+        animBox.add(cb)
+        root.add(animBox)
+        root.add(spacer(14))
+
         val row = JPanel(GridLayout(1, 2, 12, 0))
         row.isOpaque = false
-        row.maximumSize = Dimension(620, 50)
+        row.maximumSize = Dimension(600, 46)
         row.alignmentX = Component.LEFT_ALIGNMENT
         row.add(button("帮助与版本", Color(0x18, 0x18, 0x18), C_TEXT) { showAbout() })
-        row.add(button("网站（开源社区）", Color(0x18, 0x18, 0x18), C_TEXT) {
-            try {
-                java.awt.Desktop.getDesktop().browse(java.net.URI("https://github.com/fktrr1234567890/BackroomsCardJourney-PC"))
-            } catch (e: Exception) {
-                info("网站", "https://github.com/fktrr1234567890/BackroomsCardJourney-PC")
-            }
-        })
+        row.add(button("更新公告", Color(0x18, 0x18, 0x18), C_TEXT) { showAnnouncement() })
         root.add(row)
-        root.add(spacer(20))
+        root.add(spacer(16))
 
         val back = button(if (from == "game") "返回对局" else "返回主菜单", Color(0x18, 0x18, 0x18), C_TEXT) {
             if (from == "game" && engine.currentChar != null) showGame() else showMainMenu()
         }
         back.alignmentX = Component.LEFT_ALIGNMENT
-        back.maximumSize = Dimension(320, 46)
-        back.preferredSize = Dimension(320, 46)
+        back.maximumSize = Dimension(300, 44)
+        back.preferredSize = Dimension(300, 44)
         root.add(back)
 
-        setScreen("settings", root, true)
+        setScreen("settings", JScrollPane(root).apply {
+            isOpaque = false
+            viewport.isOpaque = false
+            border = BorderFactory.createEmptyBorder()
+            horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+        }, true)
     }
 
     private fun showAbout() {

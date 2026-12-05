@@ -53,9 +53,27 @@ class GameView(
     private var shopHint = ""
 
     private var pulse = 0.0
+    internal var animationEnabled = true
+    private var heroShakeUntil = 0L
+    private var lastHp = 100
+    private var lastMonsterHp = HashMap<String, Int>()
+    private var powerMode = "均衡"
 
     private val anim = Timer(40) {
-        pulse = (pulse + 0.12) % (Math.PI * 2)
+        pulse = (pulse + (if (powerMode == "省电") 0.06 else if (powerMode == "画质") 0.16 else 0.12)) % (Math.PI * 2)
+        if (engine.hp < lastHp) heroShakeUntil = System.currentTimeMillis() + 380
+        lastHp = engine.hp
+        if (animationEnabled) {
+            for (m in engine.monsters) {
+                val old = lastMonsterHp[m.name]
+                if (old != null && m.hp < old && System.currentTimeMillis() > 200) {
+                    if (SoundFx.volume > 0) SoundFx.roar()
+                    break
+                }
+            }
+        }
+        lastMonsterHp.clear()
+        for (m in engine.monsters) lastMonsterHp[m.name] = m.hp
         if (eventFadeStart > 0 && System.currentTimeMillis() - eventFadeStart > 1200) {
             eventText = ""
             eventFadeStart = 0
@@ -68,6 +86,7 @@ class GameView(
         addMouseListener(this)
         addMouseMotionListener(this)
         anim.start()
+        bindHotkeys()
     }
 
     fun disposeView() {
@@ -104,6 +123,45 @@ class GameView(
 
     fun openMerchant() { merchantOpen = true; repaint() }
 
+    fun setPowerMode(mode: String) {
+        powerMode = mode
+        anim.delay = if (mode == "省电") 70 else if (mode == "画质") 28 else 40
+    }
+
+    private fun bindHotkeys() {
+        val im = getInputMap(WHEN_IN_FOCUSED_WINDOW)
+        val am = actionMap
+        for (i in 1..9) {
+            im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_0 + i, 0), "play$i")
+            am.put("play$i", object : javax.swing.AbstractAction() {
+                override fun actionPerformed(e: java.awt.event.ActionEvent?) {
+                    if (engine.hand.size >= i) {
+                        if (previewCard == i - 1) { engine.playCard(i - 1); previewCard = -1; if (soundVolSafe()) SoundFx.card() }
+                        else previewCard = i - 1
+                        if (engine.hand.isEmpty() || previewCard < 0) previewCard = -1
+                        repaint()
+                    }
+                }
+            })
+        }
+        fun bind(key: String, name: String, block: () -> Unit) {
+            im.put(javax.swing.KeyStroke.getKeyStroke(key), name)
+            am.put(name, object : javax.swing.AbstractAction() {
+                override fun actionPerformed(e: java.awt.event.ActionEvent?) = block()
+            })
+        }
+        bind(" ", "endTurn") { host.endTurn() }
+        bind("Q", "targetPrev") { if (engine.monsters.isNotEmpty()) engine.target = (engine.target - 1 + engine.monsters.size) % engine.monsters.size; repaint() }
+        bind("E", "targetNext") { if (engine.monsters.isNotEmpty()) engine.target = (engine.target + 1) % engine.monsters.size; repaint() }
+        bind("B", "bag") { backpackOpen = !backpackOpen; repaint() }
+        bind("M", "menu") { menuOverlay = true; repaint() }
+        bind("T", "tutorial") { host.openTutorial() }
+        bind("F11", "full") { host.toggleFullscreen() }
+        bind("ESCAPE", "closeOverlay") { if (menuOverlay || backpackOpen || merchantOpen) { closeOverlays(); repaint() } else host.backToMainMenu() }
+    }
+
+    private fun soundVolSafe(): Boolean = SoundFx.volume > 0
+
     // ---------- 绘制 ----------
 
     override fun paintComponent(g0: java.awt.Graphics) {
@@ -121,7 +179,10 @@ class GameView(
 
         drawStatus(g)
         drawMonsters(g)
+        drawCombatHud(g)
+        drawPlayerFigure(g)
         drawEventBar(g)
+        if (animationEnabled) drawHorrorAtmosphere(g)
         if (attackAnimating) drawAttackAnim(g)
         drawHand(g)
         drawSideButtons(g)
@@ -142,7 +203,7 @@ class GameView(
         drawButton(g, 14, y, 72, 30, "菜单", "menu")
 
         // 右上：轮回数
-        val roundText = if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
+        val roundText = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
         g.font = Font("Microsoft YaHei", Font.BOLD, 15)
         val fm = g.fontMetrics
         g.color = C_AMBER
@@ -240,7 +301,8 @@ class GameView(
                 g.draw(Ellipse2D.Double(cx - r, centerY - r, r * 2, r * 2))
             }
 
-            drawMonsterBody(g, cx, centerY, m)
+            val sway = if (animationEnabled) (Math.sin(pulse + i * 1.3) * 3.0).toInt() else 0
+            drawMonsterBody(g, cx, centerY + sway, m)
             // 名字/属性/血条统一垫一块半透明底板，避免和走廊门框叠在一起显乱
             g.color = Color(0x0C, 0x0C, 0x0C, 150)
             g.fill(RoundRectangle2D.Float((cx - 72).toFloat(), (centerY + 70).toFloat(), 144f, 62f, 8f, 8f))
@@ -271,6 +333,69 @@ class GameView(
             g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
             g.drawString("还有 ${engine.monsters.size - n} 只", startX + n * spacing - 40, centerY - 70)
         }
+    }
+
+    /** 战斗可读性 HUD：预计承伤、护盾、异常因子、操作提示 */
+    private fun drawCombatHud(g: Graphics2D) {
+        val y = height - 372
+        val w = min(width - 120, 860)
+        val x = (width - w) / 2
+        g.color = Color(0x08, 0x08, 0x08, 160)
+        g.fill(RoundRectangle2D.Float(x.toFloat(), y.toFloat(), w.toFloat(), 30f, 8f, 8f))
+        val incoming = engine.previewIncoming()
+        val text = "本回合预计承伤 $incoming  ·  护盾 ${engine.shield}  ·  闪避 ${engine.dodge}  ·  点怪物切换目标  ·  空格结束回合"
+        g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
+        g.color = if (incoming > engine.hp) Color(0xF0, 0x6A, 0x6A) else Color(0xC8, 0xC8, 0xC8)
+        g.drawString(text, x + 14, y + 20)
+        if (engine.anomaly.isNotEmpty()) {
+            g.color = Color(0xE0, 0x9A, 0x4A)
+            val aw = g.fontMetrics.stringWidth(engine.anomalyDesc())
+            g.drawString(engine.anomalyDesc(), x + w - aw - 14, y + 20)
+        }
+    }
+
+    /** 主角：呼吸/奔跑时腿摆动，受伤时整只抖动 */
+    private fun drawPlayerFigure(g: Graphics2D) {
+        val shake = if (System.currentTimeMillis() < heroShakeUntil) (Math.random() * 6 - 3) else 0.0
+        val cx = 66.0 + shake
+        val cy = (height - 225).toDouble()
+        val leg = if (animationEnabled) Math.sin(pulse * 1.7) * 6 else 0.0
+        g.color = Color(0, 0, 0, 120)
+        g.fill(Ellipse2D.Double(cx - 18, cy + 30, 36.0, 8.0))
+        g.color = Color(0x2A, 0x2A, 0x2A)
+        g.stroke = BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.drawLine((cx - 6).toInt(), (cy + 18).toInt(), (cx - 8 + leg).toInt(), (cy + 32).toInt())
+        g.drawLine((cx + 6).toInt(), (cy + 18).toInt(), (cx + 8 - leg).toInt(), (cy + 32).toInt())
+        g.color = Color(0x20, 0x20, 0x20)
+        g.fill(RoundRectangle2D.Double(cx - 10, cy - 6, 20.0, 26.0, 8.0, 8.0))
+        g.color = Color(0xC8, 0xC0, 0xA8)
+        g.fill(Ellipse2D.Double(cx - 8, cy - 20, 16.0, 16.0))
+        g.color = Color(0xE8, 0x40, 0x40)
+        g.fill(Ellipse2D.Double(cx - 4, cy - 14, 2.5, 2.5))
+        g.fill(Ellipse2D.Double(cx + 2, cy - 14, 2.5, 2.5))
+        g.font = Font("Microsoft YaHei", Font.PLAIN, 9)
+        g.color = Color(0x90, 0x90, 0x90)
+        g.drawString("你", (cx - 5).toInt(), (cy + 48).toInt())
+    }
+
+    /** 恐怖氛围：暗角、呼吸式闪烁、偶尔的电弧噪点；不画黑边 */
+    private fun drawHorrorAtmosphere(g: Graphics2D) {
+        val flick = 0.5 + 0.5 * Math.sin(pulse * 1.3)
+        g.paint = GradientPaint(0f, 0f, Color(0, 0, 0, 0), 0f, height.toFloat(), Color(0, 0, 0, 100))
+        g.fillRect(0, 0, width, height)
+        g.paint = GradientPaint(0f, 0f, Color(0, 0, 0, 60), width * 0.18f, 0f, Color(0, 0, 0, 0))
+        g.fillRect(0, 0, width, height)
+        g.paint = GradientPaint(width.toFloat(), 0f, Color(0, 0, 0, 60), width * 0.82f, 0f, Color(0, 0, 0, 0))
+        g.fillRect(0, 0, width, height)
+        if (flick > 0.85) {
+            g.color = Color(255, 255, 255, 8)
+            g.fillRect(0, 0, width, height)
+        }
+        if (Math.random() < 0.008) {
+            g.color = Color(255, 255, 255, 26)
+            g.fillRect(0, (Math.random() * height).toInt(), width, 1)
+        }
+        g.paint = Color.WHITE
     }
 
     /** 手绘怪物剪影：不同技能不同轮廓和配色，粗细线条更“后室” */

@@ -401,21 +401,13 @@ class CorridorRenderer {
         }
         g2.composite = java.awt.AlphaComposite.SrcOver
 
-        // 15. 扫描线（更淡）
-        g2.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 0.016f)
-        g2.color = Color.BLACK
-        var y = 0.0
-        while (y < h) {
-            g2.fill(Rectangle2D.Double(0.0, y, w, 1.0))
-            y += 4.0
-        }
-        g2.composite = java.awt.AlphaComposite.SrcOver
+        // 15. 扫描线已移除：黑线正是它造成的
 
-        // 16. 暗角
+        // 16. 暗角（柔化，避免四周压成黑边）
         val center = Point2D.Double(vx, h * 0.45)
         val radius = (w * 0.85).toFloat()
         val fractions = floatArrayOf(0.55f, 0.82f, 1.0f)
-        val colors = arrayOf(Color(0, 0, 0, 0), Color(0, 0, 0, 0x1A), Color(0, 0, 0, 0x80))
+        val colors = arrayOf(Color(0, 0, 0, 0), Color(0, 0, 0, 0x12), Color(0, 0, 0, 0x48))
         g2.paint = RadialGradientPaint(center, radius.coerceAtLeast(1f), fractions, colors)
         g2.fill(Rectangle2D.Double(0.0, 0.0, w, h))
 

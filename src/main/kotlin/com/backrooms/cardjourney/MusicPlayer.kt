@@ -198,6 +198,15 @@ class MusicPlayer {
                 s += sin(ph * 2.0) * theme.buzz * 0.012
             }
             s += (rand.nextDouble() * 2 - 1) * theme.noise * 0.5
+            // 和弦垫层：三个低频正弦随呼吸缓慢起伏，音乐不再只有一条嗡鸣
+            val pad = sin(2.0 * PI * theme.drone.first() * 2.0 * time) * 0.018 +
+                sin(2.0 * PI * theme.drone.first() * 3.0 * time + 1.1) * 0.012 +
+                sin(2.0 * PI * theme.drone.first() * 4.0 * time + 2.2) * 0.008
+            s += pad * (0.6 + 0.4 * sin(time * 0.22))
+            // 心跳低频脉冲：每 1.6 秒一次双跳，恐怖感来源
+            val beat = time % 1.6
+            if (beat < 0.09) s += sin(2.0 * PI * 42.0 * time) * (1.0 - beat / 0.09) * 0.05
+            if (beat > 0.22 && beat < 0.29) s += sin(2.0 * PI * 38.0 * time) * (1.0 - (beat - 0.22) / 0.07) * 0.035
             for (e in events) {
                 val dt = time - e[0]
                 if (dt >= 0.0 && dt < 1.6) {
