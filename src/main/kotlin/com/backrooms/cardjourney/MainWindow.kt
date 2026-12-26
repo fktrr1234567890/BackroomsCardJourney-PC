@@ -16,6 +16,8 @@ import java.awt.Toolkit
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
 import javax.swing.BorderFactory
 import javax.swing.Box
@@ -32,8 +34,7 @@ import javax.swing.SwingConstants
 import javax.swing.Timer
 import javax.swing.border.EmptyBorder
 
-internal const val APP_VERSION = "0.9.9"
-private const val ADMIN_PASSWORD = "15807050240"
+internal const val APP_VERSION = "1.0.0"
 private const val ADMIN_TAP_COUNT = 7
 
 private data class AdminMonster(val name: String, val hp: Int, val atk: Int, val skill: String)
@@ -82,6 +83,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private var gameView: GameView? = null
 
     private val saveFile = File(System.getProperty("user.home"), ".backrooms_cardjourney/save.properties")
+    private val adminConfigFile = File(System.getProperty("user.home"), ".backrooms_cardjourney/admin.properties")
     private val settings = Properties()
 
     init {
@@ -362,96 +364,92 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     private fun loadSave(): Properties? {
         if (!saveFile.isFile) return null
-        return try {
-            Properties().apply { saveFile.inputStream().use { load(it) } }
-        } catch (e: Exception) {
-            null
+        return try { Properties().apply { saveFile.inputStream().use { load(it) } } }
+        catch (e: Exception) { null }
+    }
+
+    private fun writeSaveAtomic(p: Properties) {
+        saveFile.parentFile?.mkdirs()
+        val tmp = File(saveFile.parentFile, saveFile.name + ".tmp")
+        tmp.outputStream().use { p.store(it, "Backrooms Card Journey v$APP_VERSION") }
+        if (saveFile.exists()) {
+            try { Files.copy(saveFile.toPath(), File(saveFile.parentFile, saveFile.name + ".bak").toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            catch (e: Exception) { }
         }
+        try { Files.move(tmp.toPath(), saveFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
+        catch (e: Exception) { Files.move(tmp.toPath(), saveFile.toPath(), StandardCopyOption.REPLACE_EXISTING) }
     }
 
     private fun saveGame() {
-        if (engine.gameOver || engine.pendingNpc != null) return
-        val p = Properties()
-        p["level"] = engine.levelIndex.toString()
-        p["coins"] = engine.coins.toString()
-        p["score"] = engine.score.toString()
-        p["infinite"] = engine.infiniteMode.toString()
-        p["completed"] = engine.completed.toString()
-        p["charId"] = (engine.currentChar?.id ?: 0).toString()
-        p["hp"] = engine.hp.toString()
-        p["maxHp"] = engine.maxHp.toString()
-        p["sanity"] = engine.sanity.toString()
-        p["turn"] = engine.turn.toString()
-        p["ap"] = engine.ap.toString()
-        p["shield"] = engine.shield.toString()
-        p["progress"] = engine.progress.toString()
-        p["target"] = engine.target.toString()
-        p["hand"] = engine.hand.joinToString("|") { it.id.toString() }
-        p["inv"] = engine.inventory.joinToString("|") { it.id.toString() }
-        p["mon"] = engine.monsters.joinToString("|") {
-            it.name + "," + it.hp + "," + it.maxHp + "," + it.atk + "," + it.skill
-        }
-        try {
-            saveFile.parentFile?.mkdirs()
-            saveFile.outputStream().use { p.store(it, "Backrooms Card Journey v$APP_VERSION") }
-        } catch (e: Exception) {
-            info("存档失败", e.message ?: "无法写入存档文件")
-        }
+        if (engine.gameOver || engine.pendingNpc != null || engine.activeEvent != null) return
+        val p = loadSave() ?: Properties()
+        p["version"] = APP_VERSION
+        p["data"] = engine.exportSave()
+        p["saved_at"] = System.currentTimeMillis().toString()
+        try { writeSaveAtomic(p) }
+        catch (e: Exception) { info("存档失败", e.message ?: "无法写入存档文件") }
     }
 
     private fun continueGame() {
         val p = loadSave()
-        if (p == null) {
-            info("继续游戏", "还没有存档")
-            return
-        }
-        val charId = p.getProperty("charId", "0").toIntOrNull() ?: 0
-        engine.currentChar = engine.characters.find { it.id == charId } ?: engine.characters[0]
-        engine.levelIndex = p.getProperty("level", "0").toIntOrNull() ?: 0
-        engine.coins = p.getProperty("coins", "12").toIntOrNull() ?: 12
-        engine.score = p.getProperty("score", "0").toIntOrNull() ?: 0
-        engine.infiniteMode = p.getProperty("infinite", "false").toBoolean()
-        engine.completed = p.getProperty("completed", "0").toIntOrNull() ?: 0
-        engine.maxHp = p.getProperty("maxHp", "100").toIntOrNull() ?: 100
-        engine.hp = (p.getProperty("hp", engine.maxHp.toString()).toIntOrNull() ?: engine.maxHp)
-            .coerceIn(1, engine.maxHp)
-        engine.sanity = (p.getProperty("sanity", "100").toIntOrNull() ?: 100).coerceIn(1, 100)
-        engine.turn = p.getProperty("turn", "0").toIntOrNull() ?: 0
-        engine.ap = p.getProperty("ap", "3").toIntOrNull() ?: 3
-        engine.shield = p.getProperty("shield", "0").toIntOrNull() ?: 0
-        engine.progress = p.getProperty("progress", "0").toIntOrNull() ?: 0
-        engine.target = p.getProperty("target", "0").toIntOrNull() ?: 0
-        engine.cleared = false
-        engine.gameOver = false
-        engine.finishedAll = false
-        engine.isSpecial = false
-        engine.activeEvent = null
-        engine.pendingNpc = null
-        engine.message = "从存档继续"
-
-        engine.monsters.clear()
-        p.getProperty("mon", "").orEmpty().split("|").forEach { rec ->
-            val f = rec.split(",")
-            if (f.size >= 5) {
-                val hp = f[1].toIntOrNull() ?: return@forEach
-                val atk = f[3].toIntOrNull() ?: return@forEach
-                engine.monsters.add(Monster(f[0], hp, f[2].toIntOrNull() ?: hp, atk, f[4]))
+        if (p == null) { info("继续游戏", "还没有存档"); return }
+        val blob = p.getProperty("data")
+        var ok = if (!blob.isNullOrBlank()) engine.restoreSave(blob) else restoreLegacySave(p)
+        if (!ok) {
+            val backup = File(saveFile.parentFile, saveFile.name + ".bak")
+            if (backup.exists()) {
+                val bp = java.util.Properties()
+                backup.inputStream().use { bp.load(it) }
+                val backupBlob = bp.getProperty("data")
+                if (!backupBlob.isNullOrBlank()) {
+                    ok = engine.restoreSave(backupBlob)
+                }
             }
         }
-        engine.hand.clear()
-        p.getProperty("hand", "").orEmpty().split("|").forEach { id ->
-            id.toIntOrNull()?.let { CardLibrary.byId(it) }?.let { engine.hand.add(it) }
-        }
-        if (engine.hand.isEmpty()) engine.hand.addAll(CardLibrary.startingHand(GameEngine.HAND_TARGET))
-        engine.inventory.clear()
-        p.getProperty("inv", "").orEmpty().split("|").forEach { id ->
-            id.toIntOrNull()?.let { ItemLibrary.byId(it) }?.let { engine.inventory.add(it) }
-        }
-        engine.offerCards.clear()
-        engine.offerRerolls = 0
-        engine.ensureOffers()
+        if (!ok) { info("继续游戏", "存档损坏或版本不兼容"); return }
         overDialogShown = false
         showGame()
+    }
+
+    /** 0.9.x 属性存档迁移：读取旧字段，再映射到 1.0 牌组与三槽装备。 */
+    private fun restoreLegacySave(p: Properties): Boolean {
+        return try {
+            val charId = p.getProperty("charId", "0").toIntOrNull() ?: 0
+            engine.currentChar = engine.characters.find { it.id == charId } ?: engine.characters[0]
+            engine.levelIndex = p.getProperty("level", "0").toIntOrNull() ?: 0
+            engine.coins = p.getProperty("coins", "12").toIntOrNull() ?: 12
+            engine.score = p.getProperty("score", "0").toIntOrNull() ?: 0
+            engine.infiniteMode = p.getProperty("infinite", "false").toBoolean()
+            engine.completed = p.getProperty("completed", "0").toIntOrNull() ?: 0
+            engine.maxHp = p.getProperty("maxHp", "100").toIntOrNull() ?: 100
+            engine.hp = (p.getProperty("hp", engine.maxHp.toString()).toIntOrNull() ?: engine.maxHp).coerceIn(1, engine.maxHp)
+            engine.sanity = (p.getProperty("sanity", "100").toIntOrNull() ?: 100).coerceIn(1, 100)
+            engine.turn = p.getProperty("turn", "0").toIntOrNull() ?: 0
+            engine.ap = p.getProperty("ap", "3").toIntOrNull() ?: 3
+            engine.shield = p.getProperty("shield", "0").toIntOrNull() ?: 0
+            engine.progress = p.getProperty("progress", "0").toIntOrNull() ?: 0
+            engine.target = p.getProperty("target", "0").toIntOrNull() ?: 0
+            engine.prologue = p.getProperty("prologue", "false").toBoolean()
+            engine.cleared = false; engine.gameOver = false; engine.finishedAll = false; engine.isSpecial = false
+            engine.activeEvent = null; engine.pendingNpc = null; engine.message = "旧存档已迁移"
+            engine.monsters.clear()
+            p.getProperty("mon", "").orEmpty().split("|").forEach { rec ->
+                val f = rec.split(",")
+                if (f.size >= 5) engine.monsters.add(Monster(f[0], f[1].toIntOrNull() ?: return@forEach, f[2].toIntOrNull() ?: 1, f[3].toIntOrNull() ?: 1, f[4]))
+            }
+            engine.hand.clear()
+            p.getProperty("hand", "").orEmpty().split("|").forEach { id -> id.toIntOrNull()?.let { CardLibrary.byId(it) }?.let { engine.hand.add(it) } }
+            engine.deck.clear(); engine.deck.addAll(CardLibrary.startingDeck()); engine.deck.addAll(engine.hand)
+            engine.drawPile.clear(); engine.discardPile.clear(); engine.exhaustPile.clear()
+            engine.inventory.clear()
+            p.getProperty("inv", "").orEmpty().split("|").forEach { id -> id.toIntOrNull()?.let { ItemLibrary.byId(it) }?.let { engine.inventory.add(it) } }
+            engine.equipment.clear()
+            p.getProperty("equip", "").orEmpty().split("|").forEach { id -> id.toIntOrNull()?.let { EquipmentLibrary.byId(it) }?.let { if (engine.equipment.none { old -> old.slot == it.slot }) engine.equipment.add(it) } }
+            engine.encountersRemaining = engine.stage.encounterQuota
+            if (engine.monsters.isEmpty() && engine.encountersRemaining > 0) engine.spawnWave()
+            if (engine.hand.isEmpty()) engine.drawCards(GameEngine.DRAW_PER_TURN)
+            true
+        } catch (e: Exception) { false }
     }
 
     private fun hasSave(): Boolean = loadSave() != null
@@ -556,7 +554,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         menuItem(if (en) "Exit" else "退出") { dispose() }
 
         root.add(Box.createVerticalGlue())
-        val ver = label("版本 v$APP_VERSION  ·  下一版 1.0.0 正式版", 11, Color(0x88, 0x88, 0x88))
+        val ver = label("版本 v$APP_VERSION  ·  正式版", 11, Color(0x88, 0x88, 0x88))
         ver.alignmentX = Component.LEFT_ALIGNMENT
         root.add(ver)
         wrap.add(root, BorderLayout.WEST)
@@ -573,17 +571,15 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         side.add(annTitle)
         side.add(spacer(8))
         val ann = label("""<html><div style='width:280px'>
-<b>下一版 1.0.0 为正式版。</b><br><br>
-· 角色选择 / 主菜单右侧重做<br>
-· 战斗 HUD：预计承伤、怪物技能、受伤吼叫<br>
-· 按钮弹动、主角摇晃、怪物呼吸动画<br>
-· 教程重写为 6 页，新增「前室」新手关<br>
-· 选项新增功率 / 分辨率 / 中英 / 动画 / 屏幕模式<br>
-· 怪物与卡牌重平衡，事件与怪物扩容<br>
-· 无限模式异常因子、关卡顺序微调<br>
-· 主菜单小游戏「记忆回廊」<br>
-· 电脑快捷键与手柄 L1/L2 支持<br>
-· 画面去除黑线，增加雾气 / 暗角 / 闪烁
+<b>1.0.0 正式版。</b><br><br>
+· 30 层主线、4 个首领与无限模式<br>
+· 240 张分层费用卡牌与抽弃牌组<br>
+· 统一伤害管线、遭遇配额与撤离点<br>
+· 生命 / 理智 / 金币跨层保留<br>
+· 三槽装备、首领遗物与回收<br>
+· 三选一事件、意图提示与战斗 HUD<br>
+· 原子存档、旧档迁移与管理员口令外置<br>
+· 双端同步、完整教程与手柄支持<br>
 </div></html>""", 12, Color(0xD8, 0xD8, 0xD8))
         ann.alignmentX = Component.LEFT_ALIGNMENT
         side.add(ann)
@@ -638,7 +634,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         area.border = EmptyBorder(16, 18, 16, 18)
         area.text = """后室卡牌之旅 v$APP_VERSION 更新公告
 
-下一版 1.0.0 将会是正式版。
+1.0.0 正式版。
 
 1. 角色选择与主菜单右侧画面重做，去掉多余黑线，加入雾气、暗角与灯光闪烁。
 2. 战斗界面新增“本回合预计承伤”、怪物技能标签与目标高亮，怪物受伤会吼叫。
@@ -676,6 +672,13 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         showAdminPasswordInGame()
     }
 
+    private fun adminConfigText(): String? = try {
+        if (adminConfigFile.isFile) adminConfigFile.readText()
+        else javaClass.getResourceAsStream("/admin.properties")?.bufferedReader()?.use { it.readText() }
+    } catch (e: Exception) { null }
+
+    private fun adminEnabled(): Boolean = AdminAuth.parse(adminConfigText()) != null
+
     private fun showAdminPasswordInGame() {
         val field = JTextField()
         field.font = Font("Microsoft YaHei", Font.PLAIN, 14)
@@ -687,7 +690,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         val res = JOptionPane.showConfirmDialog(
             this, box, "管理员验证", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
         )
-        if (res == JOptionPane.OK_OPTION && field.text.trim() == ADMIN_PASSWORD) {
+        if (res == JOptionPane.OK_OPTION && AdminAuth.verify(field.text.trim(), adminConfigText())) {
             adminActive = true
             info("管理员验证", "管理员已登录")
         } else if (res == JOptionPane.OK_OPTION) {
@@ -709,7 +712,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             this, box, "管理员验证", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
         )
         if (res == JOptionPane.OK_OPTION) {
-            if (field.text.trim() == ADMIN_PASSWORD) {
+            if (AdminAuth.verify(field.text.trim(), adminConfigText())) {
                 adminActive = true
                 info("管理员验证", "管理员已登录")
             } else {
@@ -764,7 +767,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
                         opened.clear()
                         if (matched == deck.size) {
                             if (soundVol > 0) SoundFx.heartbeat()
-                            info("记忆回廊", "全部配对成功！用了 $moves 步。\n下一版正式版见。")
+                            info("记忆回廊", "全部配对成功！用了 $moves 步。")
                         }
                     } else {
                         javax.swing.Timer(650) {
@@ -885,11 +888,8 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             val old = p.getProperty("best_inf_score", "0").toIntOrNull() ?: 0
             p["best_inf_score"] = maxOf(old, engine.score).toString()
         }
-        try {
-            saveFile.parentFile?.mkdirs()
-            saveFile.outputStream().use { p.store(it, "Backrooms Card Journey v$APP_VERSION") }
-        } catch (e: Exception) {
-        }
+        try { writeSaveAtomic(p) }
+        catch (e: Exception) { }
     }
 
     // ---------- 对局界面 ----------
@@ -1062,7 +1062,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             }
             b.text = "<html><div style='width:100px'><b><font color=#EDEDED>${c.name}</font></b><br>" +
                 "<font color=#9E9E9E size=3>${c.category.label}</font><br>" +
-                "<font color=${hex(c.rarityColor)} size=3>${c.rarity} · ${c.cost}金</font><br>" +
+                "<font color=${hex(c.rarityColor)} size=3>${c.rarity} · AP ${c.cost}</font><br>" +
                 "<font color=#9E9E9E size=3>${c.desc}</font></div></html>"
             b.preferredSize = Dimension(130, 170)
             b.border = BorderFactory.createLineBorder(Color(c.category.color), 2)
@@ -1084,7 +1084,8 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private fun goalText(): String {
         val s = engine.stage
         return when (s.goal) {
-            GoalType.KILL_ALL, GoalType.BOSS -> "剩余 ${engine.monsters.size} 只"
+            GoalType.KILL_ALL -> "怪物 ${engine.monsters.size} · 配额 ${engine.encountersRemaining}"
+            GoalType.BOSS -> "首领战 · ${engine.monsters.size} 个敌人"
             GoalType.SURVIVE -> "存活 ${engine.turn}/${s.goalValue}"
             else -> "${engine.progress}/${s.goalValue}"
         }
@@ -1119,17 +1120,27 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     private fun showEventDialog() {
         val evt = engine.activeEvent ?: return
-        val sb = StringBuilder()
-        sb.append(evt.desc).append("\n\n【结算结果】\n")
-        if (evt.hpChange != 0) sb.append("生命 ").append(if (evt.hpChange > 0) "+" else "").append(evt.hpChange).append("\n")
-        if (evt.coinChange != 0) sb.append("金币 ").append(if (evt.coinChange > 0) "+" else "").append(evt.coinChange).append("\n")
-        if (evt.progChange != 0) sb.append("进度 ").append(if (evt.progChange > 0) "+" else "").append(evt.progChange).append("\n")
-        if (evt.sanityChange != 0) sb.append("理智 ").append(if (evt.sanityChange > 0) "+" else "").append(evt.sanityChange).append("\n")
-        if (evt.hpChange == 0 && evt.coinChange == 0 && evt.progChange == 0 && evt.sanityChange == 0) {
-            sb.append("无事发生……\n")
+        if (evt.options.isEmpty()) {
+            val sb = StringBuilder().append(evt.desc).append("\n\n【结算结果】\n")
+            if (evt.hpChange != 0) sb.append("生命 ").append(if (evt.hpChange > 0) "+" else "").append(evt.hpChange).append("\n")
+            if (evt.coinChange != 0) sb.append("金币 ").append(if (evt.coinChange > 0) "+" else "").append(evt.coinChange).append("\n")
+            if (evt.progChange != 0) sb.append("进度 ").append(if (evt.progChange > 0) "+" else "").append(evt.progChange).append("\n")
+            if (evt.sanityChange != 0) sb.append("理智 ").append(if (evt.sanityChange > 0) "+" else "").append(evt.sanityChange).append("\n")
+            info(evt.title, sb.toString()); engine.resolveEvent(); javax.swing.SwingUtilities.invokeLater { refresh() }; return
         }
-        info(evt.title, sb.toString())
-        engine.resolveEvent()
+        val labels = evt.options.map { o ->
+            val effects = mutableListOf<String>()
+            if (o.hp != 0) effects.add("生命 ${if (o.hp > 0) "+" else ""}${o.hp}")
+            if (o.coin != 0) effects.add("金币 ${if (o.coin > 0) "+" else ""}${o.coin}")
+            if (o.prog != 0) effects.add("进度 +${o.prog}")
+            if (o.sanity != 0) effects.add("理智 ${if (o.sanity > 0) "+" else ""}${o.sanity}")
+            if (o.shield != 0) effects.add("护盾 +${o.shield}")
+            "${o.label}｜${effects.joinToString("，")}｜${o.result}"
+        }.toTypedArray()
+        val picked = choose(evt.title, evt.desc, labels)
+        if (picked < 0) return
+        engine.resolveEvent(picked)
+        info(evt.title, evt.options[picked].result)
         javax.swing.SwingUtilities.invokeLater { refresh() }
     }
 
@@ -1196,20 +1207,21 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             info("买卡", "本回合的报价都买完了，可以刷牌")
             return
         }
-        if (engine.hand.size >= GameEngine.HAND_MAX) {
-            info("买卡", "手牌已满")
+        if (engine.deck.size >= 36) {
+            info("买卡", "牌组已满（36 张）")
             return
         }
         val labels = Array(engine.offerCards.size) { i ->
             val c = engine.offerCards[i]
-            "${c.name}（${c.cost}金 · ${c.rarity}）  ${c.desc}"
+            "${c.name}（${c.price}金 · 费用 ${c.cost} · ${c.rarity}）  ${c.desc}"
         }
         val picked = pick("买卡", "你有 ${engine.coins} 金币。同一回合内取消再打开不会换货。", labels)
         if (picked < 0) return
         val msg = when (engine.buyOffer(picked)) {
             0 -> "买入成功"
             1 -> "金币不足"
-            2 -> "手牌已满"
+            2 -> "牌组已满"
+            4 -> "牌组已满（36 张）"
             else -> "这件已经卖掉了"
         }
         info("买卡", msg)
@@ -1230,6 +1242,16 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             info("流浪商人", "金币不足")
         }
         refresh()
+    }
+
+    internal fun recoverEquipment(index: Int) {
+        val item = engine.equipment.getOrNull(index) ?: return
+        val refund = (item.price * 0.35).toInt().coerceAtLeast(1)
+        if (choose("回收装备", "确定回收「${item.name}」吗？\n可获得 $refund 金币。", arrayOf("回收", "取消")) == 0) {
+            engine.sellEquipment(index)
+            saveGame()
+            refresh()
+        }
     }
 
     internal fun openInventory() {

@@ -132,7 +132,7 @@ class GameView(
         if (menuOverlay || backpackOpen || merchantOpen) {
             when (action) {
                 GamepadManager.GamepadAction.BACK, GamepadManager.GamepadAction.MENU -> closeOverlays()
-                GamepadManager.GamepadAction.END_TURN -> if (merchantOpen) { merchantOpen = false; engine.pendingMerchant = false } else if (backpackOpen) backpackOpen = false else menuOverlay = false
+                GamepadManager.GamepadAction.END_TURN -> if (merchantOpen) { engine.leaveMerchant(); merchantOpen = false; host.afterAction() } else if (backpackOpen) backpackOpen = false else menuOverlay = false
                 else -> Unit
             }
             repaint(); return
@@ -174,7 +174,7 @@ class GameView(
             am.put("play$i", object : javax.swing.AbstractAction() {
                 override fun actionPerformed(e: java.awt.event.ActionEvent?) {
                     if (engine.hand.size >= i) {
-                        if (previewCard == i - 1) { engine.playCard(i - 1); previewCard = -1; if (soundVolSafe()) SoundFx.card() }
+                        if (previewCard == i - 1) { engine.playCard(i - 1); previewCard = -1; if (soundVolSafe()) SoundFx.card(); host.afterAction() }
                         else previewCard = i - 1
                         if (engine.hand.isEmpty() || previewCard < 0) previewCard = -1
                         repaint()
@@ -191,6 +191,7 @@ class GameView(
         bind(" ", "endTurn") { host.endTurn() }
         bind("Q", "targetPrev") { if (engine.monsters.isNotEmpty()) engine.target = (engine.target - 1 + engine.monsters.size) % engine.monsters.size; repaint() }
         bind("E", "targetNext") { if (engine.monsters.isNotEmpty()) engine.target = (engine.target + 1) % engine.monsters.size; repaint() }
+        bind("X", "extract") { if (engine.extract()) host.afterAction() else repaint() }
         bind("B", "bag") { backpackOpen = !backpackOpen; repaint() }
         bind("M", "menu") { menuOverlay = true; repaint() }
         bind("T", "tutorial") { host.openTutorial() }
@@ -242,7 +243,7 @@ class GameView(
         drawButton(g, 14, y, 72, 30, t("菜单", "Menu"), "menu")
 
         // 右上：轮回数
-        val roundText = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
+        val roundText = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/${StageLibrary.stages.size} 层"
         g.font = Font("Microsoft YaHei", Font.BOLD, 15)
         val fm = g.fontMetrics
         g.color = C_AMBER
@@ -304,7 +305,7 @@ class GameView(
     private fun progressText(): String {
         val s = engine.stage
         return when (s.goal) {
-            GoalType.KILL_ALL, GoalType.BOSS -> if (host.language == "en") "${engine.monsters.size} left" else "剩 ${engine.monsters.size} 只"
+            GoalType.KILL_ALL, GoalType.BOSS -> if (host.language == "en") "${engine.monsters.size} enemies · quota ${engine.encountersRemaining}" else "敌 ${engine.monsters.size} · 配额 ${engine.encountersRemaining}"
             GoalType.SURVIVE -> "${engine.turn}/${s.goalValue}"
             else -> "${engine.progress}/${s.goalValue}"
         }
@@ -352,7 +353,7 @@ class GameView(
             g.drawString(displayName, cx - nameW / 2, centerY + 84)
             g.font = Font("Microsoft YaHei", Font.PLAIN, 10)
             g.color = Color(0xA8, 0xA8, 0xA8)
-            val sk = "[${L10n.skill(host.language, m.skill)}]  ATK ${m.atk}"
+            val sk = "[${L10n.skill(host.language, m.skill)}]  ${L10n.text(host.language, engine.monsterIntent(m).label)}  ATK ${m.atk}"
             g.drawString(sk, cx - g.fontMetrics.stringWidth(sk) / 2, centerY + 99)
 
             // 血条
@@ -383,8 +384,8 @@ class GameView(
         g.color = Color(0x08, 0x08, 0x08, 160)
         g.fill(RoundRectangle2D.Float(x.toFloat(), y.toFloat(), w.toFloat(), 30f, 8f, 8f))
         val incoming = engine.previewIncoming()
-        val text = if (host.language == "en") "Incoming $incoming · Shield ${engine.shield} · Dodge ${engine.dodge} · Click a target · Space: end turn"
-            else "本回合预计承伤 $incoming  ·  护盾 ${engine.shield}  ·  闪避 ${engine.dodge}  ·  点怪物切换目标  ·  空格结束回合"
+        val text = if (host.language == "en") "Incoming $incoming · Shield ${engine.shield} · Dodge ${engine.dodge} · Quota ${engine.encountersRemaining} · Draw ${engine.drawPile.size}/Discard ${engine.discardPile.size}/Exhaust ${engine.exhaustPile.size}"
+            else "预计承伤 $incoming  ·  护盾 ${engine.shield}  ·  闪避 ${engine.dodge}  ·  配额 ${engine.encountersRemaining}  ·  抽 ${engine.drawPile.size}/弃 ${engine.discardPile.size}/耗 ${engine.exhaustPile.size}"
         g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
         g.color = if (incoming > engine.hp) Color(0xF0, 0x6A, 0x6A) else Color(0xC8, 0xC8, 0xC8)
         g.drawString(text, x + 14, y + 20)
@@ -589,7 +590,7 @@ class GameView(
         g.drawString(L10n.cardName(host.language, c.name), (px + 16).toFloat(), (py + 30).toFloat())
         g.font = Font("Microsoft YaHei", Font.PLAIN, 11)
         g.color = C_AMBER
-        g.drawString("${L10n.rarity(host.language, c.rarity)} · ${L10n.category(host.language, c.category)} · ${c.cost} ${t("金", "coins")}", (px + 16).toFloat(), (py + 52).toFloat())
+        g.drawString("${L10n.rarity(host.language, c.rarity)} · ${L10n.category(host.language, c.category)} · ${c.cost} AP", (px + 16).toFloat(), (py + 52).toFloat())
         g.color = Color(0xAA, 0xAA, 0xAA)
         g.drawString("${t("数值", "Value")} ${c.v1} / ${c.v2}   ${t("幸运", "Luck")} ${c.luck}   ${t("机制", "Skill")} ${L10n.skill(host.language, c.skill)}", (px + 16).toFloat(), (py + 74).toFloat())
         val desc = L10n.cardDesc(host.language, c)
@@ -771,7 +772,8 @@ class GameView(
     private fun drawSideButtons(g: Graphics2D) {
         // 左下：背包图标（道具与装备都在里面）
         drawBagButton(g, 14, height - 128, 54, 54)
-        // 右下：结束回合
+        // 右下：撤离与结束回合
+        if (engine.canExtract()) drawButton(g, width - 152, height - 174, 138, 40, t("撤离", "Extract"), "extract")
         drawButton(g, width - 152, height - 120, 138, 44, t("结束回合", "End Turn"), "end", filled = true)
         // 底部极简提示：装备与幸运
         g.font = Font("Microsoft YaHei", Font.PLAIN, 10)
@@ -886,6 +888,13 @@ class GameView(
         val pw = min(width - 80, 700)
         val ph = 440
         return intArrayOf((width - pw) / 2, (height - ph) / 2, pw, ph)
+    }
+
+    private fun equipRect(i: Int): IntArray {
+        val r = bpRect(); val pw = r[2]; val tileW = ((pw * 0.60 - 56) / 2).toInt()
+        val tx = r[0] + 24 + (i % 2) * (tileW + 12)
+        val ty = r[1] + 78 + (i / 2) * 52
+        return intArrayOf(tx, ty, tileW, 44)
     }
 
     private fun itemRowRect(i: Int): IntArray {
@@ -1057,7 +1066,7 @@ class GameView(
         }
         g.color = Color(0x0D, 0x0D, 0x0D, 240)
         g.fill(RoundRectangle2D.Double(x, y, w, h, 12.0, 12.0))
-        val afford = engine.coins >= e.price && engine.equipment.size < MAX_EQUIP
+        val afford = engine.coins >= e.price && (engine.equipment.size < MAX_EQUIP || engine.equipment.any { it.slot == e.slot })
         g.color = if (afford) Color(accent.red, accent.green, accent.blue, 210) else Color(0x55, 0x55, 0x55)
         g.stroke = BasicStroke(1.6f)
         g.draw(RoundRectangle2D.Double(x, y, w, h, 12.0, 12.0))
@@ -1155,6 +1164,14 @@ class GameView(
         if (n == 0) return -1
         val cw = 112.0
         val ch = 166.0
+        if (previewCard in 0 until n) {
+            val mid = (n - 1) / 2.0
+            val t = if (n == 1) 0.0 else (previewCard - mid) / mid
+            val left = width / 2.0 + t * (n - 1) * 42.0 - cw * 1.18 / 2
+            val top = height - 330.0
+            if (x >= left && x <= left + cw * 1.18 && y >= top && y <= top + ch * 1.18) return previewCard
+            return -1
+        }
         val mid = (n - 1) / 2.0
         val pivotY = height - 10.0
         for (i in 0 until n) {
@@ -1225,6 +1242,13 @@ class GameView(
         if (backpackOpen) {
             val r = bpRect()
             val px = r[0]; val py = r[1]; val pw = r[2]; val ph = r[3]
+            for (i in engine.equipment.indices) {
+                val er = equipRect(i)
+                if (inRect(x, y, er[0], er[1], er[2], er[3])) {
+                    host.recoverEquipment(i)
+                    return
+                }
+            }
             val shown = min(engine.inventory.size, 5)
             for (i in 0 until shown) {
                 val rr = itemRowRect(i)
@@ -1274,8 +1298,9 @@ class GameView(
                 bx += cw + gap
             }
             if (inRect(x, y, px + pw - 150, py + ph - 58, 118, 38)) {
+                engine.leaveMerchant()
                 merchantOpen = false
-                engine.pendingMerchant = false
+                host.afterAction()
                 repaint()
             }
             return
@@ -1287,6 +1312,10 @@ class GameView(
             host.showAdminPanel(); return
         }
         if (inRect(x, y, 14, height - 128, 54, 54)) { backpackOpen = true; bagHint = ""; repaint(); return }
+        if (engine.canExtract() && inRect(x, y, width - 152, height - 174, 138, 40)) {
+            if (engine.extract()) { pushMessage(engine.message); host.afterAction() } else repaint()
+            return
+        }
         if (inRect(x, y, width - 152, height - 120, 138, 44)) { host.endTurn(); return }
 
         // 怪物选择
