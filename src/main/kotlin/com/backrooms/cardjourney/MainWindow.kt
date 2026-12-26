@@ -34,7 +34,7 @@ import javax.swing.SwingConstants
 import javax.swing.Timer
 import javax.swing.border.EmptyBorder
 
-internal const val APP_VERSION = "1.0.0"
+internal const val APP_VERSION = "1.0.1"
 private const val ADMIN_TAP_COUNT = 7
 
 private data class AdminMonster(val name: String, val hp: Int, val atk: Int, val skill: String)
@@ -571,15 +571,14 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         side.add(annTitle)
         side.add(spacer(8))
         val ann = label("""<html><div style='width:280px'>
-<b>1.0.0 正式版。</b><br><br>
-· 30 层主线、4 个首领与无限模式<br>
-· 240 张分层费用卡牌与抽弃牌组<br>
-· 统一伤害管线、遭遇配额与撤离点<br>
-· 生命 / 理智 / 金币跨层保留<br>
-· 三槽装备、首领遗物与回收<br>
-· 三选一事件、意图提示与战斗 HUD<br>
-· 原子存档、旧档迁移与管理员口令外置<br>
-· 双端同步、完整教程与手柄支持<br>
+<b>1.0.1 实机修复版。</b><br><br>
+· 修复前室通关后卡关与重复撤离刷金币<br>
+· 特殊关卡正常推进，结算显示实际到账金币<br>
+· 商人、装备、买卡与事件长说明完整换行<br>
+· 修复商人与事件弹窗叠层、离开按钮无响应<br>
+· 手机端出牌飞牌动画与卡牌预览战斗信息<br>
+· 同槽装备替换确认，菜单返回键关闭浮层<br>
+· PC 与安卓同步修复<br>
 </div></html>""", 12, Color(0xD8, 0xD8, 0xD8))
         ann.alignmentX = Component.LEFT_ALIGNMENT
         side.add(ann)
@@ -634,20 +633,15 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         area.border = EmptyBorder(16, 18, 16, 18)
         area.text = """后室卡牌之旅 v$APP_VERSION 更新公告
 
-1.0.0 正式版。
+1.0.1 实机修复版。
 
-1. 角色选择与主菜单右侧画面重做，去掉多余黑线，加入雾气、暗角与灯光闪烁。
-2. 战斗界面新增“本回合预计承伤”、怪物技能标签与目标高亮，怪物受伤会吼叫。
-3. 所有按钮点击弹动，主角行走/奔跑摇晃，怪物呼吸摆动，卡牌悬浮。
-4. 教程重写为 6 页分页；新增「前室 · 现实」新手关，教程结束后进入 Level 0。
-5. 选项新增：功率、分辨率、中英语言、动画开关；电脑端新增全屏窗口/全屏/窗口。
-6. 怪物强度重新平衡：前期更硬、后期不再离谱；卡牌数值整体下调，不能随手秒怪。
-7. 新增 10 种怪物、8 种事件场景、6 种事件结果；特殊层与无限模式加入异常因子。
-8. 关卡顺序后段轻微打乱；无限模式每 4 轮抽一个异常因子。
-9. 主菜单新增小游戏「记忆回廊」；新增更新公告入口。
-10. 电脑快捷键：1~9 选牌、Q/E 切换目标、空格结束回合、B 背包、M 菜单、F11 全屏。
-11. 手柄支持（手机 + 电脑）：A 确认、B 返回、X 出牌、Y 结束回合、L1/R1 切换目标、L2/R2 翻页。
-12. 修复手机端点开卡牌后必须点原位置才能出牌的问题。
+1. 修复前室通关后卡关、重复撤离刷金币和特殊关卡不推进。
+2. 通关结算显示实际到账金币，不再误显示 0 金币。
+3. 商人、装备、买卡、背包和事件长说明完整换行，避免截断。
+4. 修复商人与事件弹窗叠层，离开按钮立即生效。
+5. 手机端出牌新增飞牌动画，卡牌预览补齐目标血量、意图与预计承伤。
+6. 同槽装备替换前增加确认，菜单返回键优先关闭当前浮层。
+7. PC 与安卓同步修复。
 """
         val sp = javax.swing.JScrollPane(area)
         sp.border = BorderFactory.createEmptyBorder()
@@ -1271,7 +1265,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     // ---------- 通关流程 ----------
 
     private fun onStageCleared() {
-        engine.cleared = false
+        // 保留 cleared=true，直到玩家在结算/特殊关弹窗中确认；advance() 依赖它推进关卡。
         publishProgress()
 
         val force = engine.completed % 3 == 0
@@ -1287,7 +1281,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private fun showClearedDialog() {
         val s = engine.stage
         val wasInfinite = engine.infiniteMode
-        info("通关！", "通过了「${s.name}」\n获得 ${s.reward} 金币")
+        info("通关！", "通过了「${s.name}」\n获得 ${engine.earnedClearReward()} 金币")
         engine.advance()
         // 无限模式不再弹“全部 30 关通关”，直接把轮次往前推
         if (engine.finishedAll && !engine.infiniteMode) {

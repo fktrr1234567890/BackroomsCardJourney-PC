@@ -3,7 +3,7 @@
 > 一款以「后室」为舞台的单人卡牌 Roguelike：在无尽的走廊里打牌、求生、往下走。
 > A single-player card roguelike set in the Backrooms: play cards, survive, and descend.
 
-![version](https://img.shields.io/badge/version-1.0.0-E8C547)
+![version](https://img.shields.io/badge/version-1.0.1-E8C547)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-5AA8E0)
 ![license](https://img.shields.io/badge/license-MIT-8F8F8F)
 
@@ -15,7 +15,7 @@
 
 《后室卡牌之旅》把后室的阈限走廊压缩成一副牌。每一层都是一次短局：寻找线索、击退徘徊者、破解这一层的规则，然后在灯灭之前继续往下。
 
-- **1.0.0 正式版**：完整主线、四个首领、无限模式、原子存档与旧档迁移
+- **1.0.1 实机修复版**：完整主线、四个首领、无限模式、原子存档与旧档迁移；修复前室卡关、重复撤离、弹窗叠层与长文字截断
 - **31 个正式关卡**：前室教学 → Level 0–30 → 无限回廊与特殊层级
 - **240 张主卡池卡牌**：八大类别，行动力费用与商店价格彻底分离
 - **40 种怪物**：六类可见意图，四阶段首领战，受伤吼叫与伤害反馈
@@ -31,8 +31,8 @@
 
 | 平台 | 方式 |
 | --- | --- |
-| Windows 10 / 11 | 下载 `BackroomsCardJourney-1.0.0-windows.zip` 解压后运行启动脚本 |
-| Windows 7+（Java 8） | 下载 `BackroomsCardJourney-1.0.0-win7-java8.zip`，安装 Java 8 后运行 `run-win7.bat` |
+| Windows 10 / 11 | 下载 `BackroomsCardJourney-1.0.1-windows.zip` 解压后运行启动脚本 |
+| Windows 7+（Java 8） | 下载 `BackroomsCardJourney-1.0.1-win7-java8.zip`，安装 Java 8 后运行 `run-win7.bat` |
 | 任意带 JRE 的系统 | 下载 `windows.zip`，运行其中的启动脚本 |
 | Android 8.0+ | 下载安卓仓库的 APK 包安装 |
 
@@ -46,8 +46,8 @@
 ### 说明
 
 - 存档位于用户目录，退出后可从主菜单「继续」进入
-- 0.9.x 存档会自动迁移为 1.0.0 新格式
-- 1.0.0 是正式版，不再是测试版
+- 0.9.x 存档会自动迁移为 1.0.1 新格式
+- 1.0.1 是正式版，不再是测试版
 
 ### 反馈
 
@@ -61,7 +61,7 @@
 
 A compact roguelike about the Backrooms. Each level is a short run: search for clues, fight whatever is walking the corridor, learn the floor's rules, and descend before the lights go out.
 
-- **1.0.0 official release**: full campaign, four bosses, endless mode, atomic saves and legacy-save migration
+- **1.0.1 official release**: full campaign, four bosses, endless mode, atomic saves and legacy-save migration
 - **31 campaign stages**: Foyer tutorial, Levels 0–30, endless corridors and special floors
 - **240-card main pool**: eight categories, with AP costs separated from shop prices
 - **40 monsters**: six readable intent types, four-phase bosses, hurt sounds and damage feedback
@@ -76,8 +76,8 @@ A compact roguelike about the Backrooms. Each level is a short run: search for c
 
 | Platform | How |
 | --- | --- |
-| Windows 10 / 11 | Unzip `BackroomsCardJourney-1.0.0-windows.zip` and use the included launcher |
-| Windows 7+ (Java 8) | Unzip `BackroomsCardJourney-1.0.0-win7-java8.zip`, install Java 8, run `run-win7.bat` |
+| Windows 10 / 11 | Unzip `BackroomsCardJourney-1.0.1-windows.zip` and use the included launcher |
+| Windows 7+ (Java 8) | Unzip `BackroomsCardJourney-1.0.1-win7-java8.zip`, install Java 8, run `run-win7.bat` |
 | Any JRE | Unzip `windows.zip` and use the included launcher |
 | Android 8.0+ | Install the APK from the Android repository |
 
@@ -91,8 +91,8 @@ A compact roguelike about the Backrooms. Each level is a short run: search for c
 ### Notes
 
 - Saves live in the user directory; **Continue** resumes a run
-- Saves from 0.9.x are migrated automatically to the 1.0.0 format
-- Version 1.0.0 is the official release
+- Saves from 0.9.x are migrated automatically to the 1.0.1 format
+- Version 1.0.1 is the official release
 
 ### Feedback
 
