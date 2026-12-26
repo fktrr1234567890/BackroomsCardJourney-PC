@@ -92,6 +92,39 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         if (screen == "game") stage.repaint()
     }
 
+    private val hoveredButtons = mutableSetOf<JButton>()
+    private val hoverPulse = Timer(85) {
+        if (!animationOn) return@Timer
+        for (b in hoveredButtons) {
+            val base = (b.getClientProperty("baseFont") as? Font) ?: b.font
+            val size = base.size + if ((System.currentTimeMillis() / 85) % 2 == 0L) 1 else 0
+            b.font = base.deriveFont(base.style, size.toFloat())
+            b.repaint()
+        }
+    }
+    private val gamepad = GamepadManager(::handleGamepad)
+    private var tutorialTabs: javax.swing.JTabbedPane? = null
+    internal val gamepadName: String get() = gamepad.deviceName
+
+    private fun clickBounce(b: JButton) {
+        if (!animationOn) return
+        val original = b.font
+        b.font = original.deriveFont(original.style, original.size + 2f)
+        javax.swing.Timer(90) { b.font = original }.apply { isRepeats = false; start() }
+    }
+
+    private fun hoverButton(b: JButton) {
+        if (animationOn) {
+            b.putClientProperty("baseFont", b.font)
+            hoveredButtons.add(b)
+        }
+    }
+
+    private fun unhoverButton(b: JButton) {
+        hoveredButtons.remove(b)
+        (b.getClientProperty("baseFont") as? Font)?.let { b.font = it }
+    }
+
     init {
         defaultCloseOperation = EXIT_ON_CLOSE
         loadSettings()
@@ -103,6 +136,9 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         pack()
         setLocationRelativeTo(null)
         flicker.start()
+        hoverPulse.start()
+        gamepad.isDaemon = true
+        gamepad.start()
 
         // ESC 直接回主菜单，和 Android 版的返回键行为对齐
         val esc = javax.swing.KeyStroke.getKeyStroke("ESCAPE")
@@ -122,6 +158,8 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     override fun dispose() {
         music.stop()
         flicker.stop()
+        hoverPulse.stop()
+        gamepad.shutdown()
         super.dispose()
     }
 
@@ -172,15 +210,18 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         b.isFocusPainted = false
         b.margin = Insets(6, 10, 6, 10)
         b.addActionListener {
+            clickBounce(b)
             if (soundVol > 0) SoundFx.click()
             onClick()
         }
         b.addMouseListener(object : java.awt.event.MouseAdapter() {
             override fun mouseEntered(e: java.awt.event.MouseEvent) {
+                hoverButton(b)
                 if (soundVol > 0) SoundFx.hover()
                 b.border = BorderFactory.createLineBorder(C_ACCENT, 2)
             }
             override fun mouseExited(e: java.awt.event.MouseEvent) {
+                unhoverButton(b)
                 b.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
             }
         })
@@ -232,9 +273,10 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     private fun pick(title: String, message: String, items: Array<String>): Int {
         if (items.isEmpty()) return -1
         val selected = JOptionPane.showInputDialog(
-            this, message, title, JOptionPane.PLAIN_MESSAGE, null, items, items[0]
+            this, L10n.text(language, message), L10n.text(language, title), JOptionPane.PLAIN_MESSAGE, null,
+            items.map { L10n.text(language, it) }.toTypedArray(), L10n.text(language, items[0])
         ) as? String
-        return items.indexOf(selected)
+        return items.indexOfFirst { L10n.text(language, it) == selected }
     }
 
     private fun spacer(h: Int): Component = Box.createRigidArea(Dimension(1, h))
@@ -255,13 +297,13 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
     }
 
     private fun info(title: String, message: String) {
-        JOptionPane.showMessageDialog(this, message, title, JOptionPane.PLAIN_MESSAGE)
+        JOptionPane.showMessageDialog(this, L10n.text(language, message), L10n.text(language, title), JOptionPane.PLAIN_MESSAGE)
     }
 
     private fun choose(title: String, message: String, options: Array<String>): Int =
         JOptionPane.showOptionDialog(
-            this, message, title, JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
-            null, options, options.firstOrNull()
+            this, L10n.text(language, message), L10n.text(language, title), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+            null, options.map { L10n.text(language, it) }.toTypedArray(), L10n.text(language, options.firstOrNull() ?: "")
         )
 
     // ---------- 设置与存档 ----------
@@ -414,6 +456,18 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     private fun hasSave(): Boolean = loadSave() != null
 
+    private fun handleGamepad(action: GamepadManager.GamepadAction) {
+        if (screen == "game") { gameView?.handleGamepad(action); return }
+        when (action) {
+            GamepadManager.GamepadAction.CONFIRM -> when (screen) { "menu" -> beginGameFlow(); "char" -> engine.characters.firstOrNull()?.let { engine.newGame(it); showGame() } }
+            GamepadManager.GamepadAction.PAGE_NEXT -> tutorialTabs?.let { it.selectedIndex = (it.selectedIndex + 1).coerceAtMost(it.tabCount - 1) }
+            GamepadManager.GamepadAction.PAGE_PREV -> tutorialTabs?.let { it.selectedIndex = (it.selectedIndex - 1).coerceAtLeast(0) }
+            GamepadManager.GamepadAction.MENU, GamepadManager.GamepadAction.BACK -> if (screen != "menu") showMainMenu()
+            GamepadManager.GamepadAction.TUTORIAL -> showTutorial()
+            else -> Unit
+        }
+    }
+
     // ---------- 音乐 ----------
 
     private fun syncMusic(force: Boolean = false) {
@@ -474,13 +528,17 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             )
             b.horizontalAlignment = SwingConstants.LEFT
             b.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-            b.addActionListener { if (soundVol > 0) SoundFx.click(); onClick() }
+            b.addActionListener { clickBounce(b); if (soundVol > 0) SoundFx.click(); onClick() }
             b.addMouseListener(object : java.awt.event.MouseAdapter() {
                 override fun mouseEntered(e: java.awt.event.MouseEvent) {
+                    hoverButton(b)
                     if (soundVol > 0) SoundFx.hover()
                     b.background = Color(0x26, 0x22, 0x16)
                 }
-                override fun mouseExited(e: java.awt.event.MouseEvent) { b.background = Color(0x14, 0x14, 0x14, 220) }
+                override fun mouseExited(e: java.awt.event.MouseEvent) {
+                    unhoverButton(b)
+                    b.background = Color(0x14, 0x14, 0x14, 220)
+                }
             })
             b.alignmentX = Component.LEFT_ALIGNMENT
             b.maximumSize = Dimension(380, 54)
@@ -838,6 +896,8 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     private fun showGame() {
         val gv = gameView ?: GameView(this, engine).also { gameView = it }
+        gv.animationEnabled = animationOn
+        gv.setPowerMode(powerMode)
         gv.syncScene(engine.levelIndex)
         if (screen != "game") {
             screens.removeAll()
@@ -895,10 +955,12 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
 
     /** 教程窗口：三页签，主菜单与对局内共用 */
     private fun showTutorial() {
-        val dlg = javax.swing.JDialog(this, "游玩教程", true)
+        val dlg = javax.swing.JDialog(this, L10n.tr(language, "游玩教程", "How to Play"), true)
         dlg.defaultCloseOperation = javax.swing.WindowConstants.DISPOSE_ON_CLOSE
         val tabs = javax.swing.JTabbedPane()
-        for (page in Tutorial.pages) {
+        tutorialTabs = tabs
+        for (i in Tutorial.pages.indices) {
+            val page = L10n.page(language, i)
             val area = javax.swing.JTextArea()
             area.isEditable = false
             area.lineWrap = true
@@ -918,6 +980,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         dlg.setSize(760, 600)
         dlg.setLocationRelativeTo(this)
         dlg.isVisible = true
+        tutorialTabs = null
     }
 
     internal fun openSettings() {
@@ -1423,19 +1486,19 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
             root.add(spacer(8))
         }
 
-        slider("音乐", musicVol) { v ->
+        slider(L10n.text(language, "音乐"), musicVol) { v ->
             musicVol = v
             SoundFx.volume = soundVol
             if (v == 0) { music.stop(); currentTheme = -1 } else if (screen == "game") syncMusic(true)
         }
-        slider("音效", soundVol) { v -> soundVol = v; SoundFx.volume = v; if (v > 0) SoundFx.click() }
-        slider("亮度", 100 - dimLevel) { v ->
+        slider(L10n.text(language, "音效"), soundVol) { v -> soundVol = v; SoundFx.volume = v; if (v > 0) SoundFx.click() }
+        slider(L10n.text(language, "亮度"), 100 - dimLevel) { v ->
             dimLevel = 100 - v
             stage.dim = if (screen == "game") dimLevel else 0
             stage.repaint()
             gameView?.repaint()
         }
-        slider("分辨率", resolutionScale) { v ->
+        slider(L10n.text(language, "分辨率"), resolutionScale) { v ->
             resolutionScale = v
             val w = (1120 * v / 100).coerceAtLeast(900)
             val h = (780 * v / 100).coerceAtLeast(620)
@@ -1444,7 +1507,7 @@ class MainWindow : JFrame("后室卡牌之旅 v$APP_VERSION") {
         }
 
         root.add(spacer(6))
-        combo("功率", arrayOf("省电", "均衡", "画质"), powerMode) { v ->
+        combo(L10n.text(language, "功率"), arrayOf("省电", "均衡", "画质"), powerMode) { v ->
             powerMode = v
             // 省电：降低动画刷新；画质：提高渲染优先级
             gameView?.setPowerMode(v)

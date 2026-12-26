@@ -14,6 +14,10 @@ repositories {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    implementation("net.java.jinput:jinput:2.0.10")
+    runtimeOnly("net.java.jinput:linux-plugin:2.0.10:natives-linux")
+    runtimeOnly("net.java.jinput:windows-plugin:2.0.10:natives-windows")
+    runtimeOnly("net.java.jinput:osx-plugin:2.0.10:natives-osx")
 }
 
 // 目标运行环境包含 Windows 7 + JRE 8：字节码固定为 Java 8（class 52），不使用 JDK 9+ 的 API。

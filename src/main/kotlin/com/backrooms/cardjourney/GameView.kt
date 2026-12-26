@@ -128,6 +128,44 @@ class GameView(
         anim.delay = if (mode == "省电") 70 else if (mode == "画质") 28 else 40
     }
 
+    fun handleGamepad(action: GamepadManager.GamepadAction) {
+        if (menuOverlay || backpackOpen || merchantOpen) {
+            when (action) {
+                GamepadManager.GamepadAction.BACK, GamepadManager.GamepadAction.MENU -> closeOverlays()
+                GamepadManager.GamepadAction.END_TURN -> if (merchantOpen) { merchantOpen = false; engine.pendingMerchant = false } else if (backpackOpen) backpackOpen = false else menuOverlay = false
+                else -> Unit
+            }
+            repaint(); return
+        }
+        when (action) {
+            GamepadManager.GamepadAction.CONFIRM, GamepadManager.GamepadAction.PLAY_CARD -> {
+                if (previewCard in engine.hand.indices) playPreview() else selectCard(hoverCard.takeIf { it >= 0 } ?: 0)
+            }
+            GamepadManager.GamepadAction.END_TURN -> host.endTurn()
+            GamepadManager.GamepadAction.TARGET_NEXT -> if (engine.monsters.isNotEmpty()) engine.target = (engine.target + 1) % engine.monsters.size
+            GamepadManager.GamepadAction.TARGET_PREV -> if (engine.monsters.isNotEmpty()) engine.target = (engine.target - 1 + engine.monsters.size) % engine.monsters.size
+            GamepadManager.GamepadAction.MENU -> menuOverlay = true
+            GamepadManager.GamepadAction.BACK -> closeOverlays()
+            GamepadManager.GamepadAction.TUTORIAL -> host.openTutorial()
+            GamepadManager.GamepadAction.FOCUS_NEXT -> if (engine.hand.isNotEmpty()) hoverCard = (hoverCard + 1).coerceAtMost(engine.hand.size - 1)
+            GamepadManager.GamepadAction.FOCUS_PREV -> if (engine.hand.isNotEmpty()) hoverCard = (hoverCard - 1).coerceAtLeast(0)
+            GamepadManager.GamepadAction.PAGE_NEXT, GamepadManager.GamepadAction.PAGE_PREV -> Unit
+        }
+        repaint()
+    }
+
+    private fun selectCard(index: Int) {
+        if (index in engine.hand.indices) { previewCard = index; hoverCard = index }
+    }
+
+    private fun playPreview() {
+        val index = previewCard
+        if (index !in engine.hand.indices) return
+        if (engine.playCard(index)) SoundFx.card()
+        previewCard = -1
+        host.afterAction()
+    }
+
     private fun bindHotkeys() {
         val im = getInputMap(WHEN_IN_FOCUSED_WINDOW)
         val am = actionMap
@@ -161,6 +199,7 @@ class GameView(
     }
 
     private fun soundVolSafe(): Boolean = SoundFx.volume > 0
+    private fun t(zh: String, en: String) = L10n.tr(host.language, zh, en)
 
     // ---------- 绘制 ----------
 
@@ -200,7 +239,7 @@ class GameView(
     private fun drawStatus(g: Graphics2D) {
         val y = 16
         // 左上：菜单
-        drawButton(g, 14, y, 72, 30, "菜单", "menu")
+        drawButton(g, 14, y, 72, 30, t("菜单", "Menu"), "menu")
 
         // 右上：轮回数
         val roundText = if (engine.prologue) "前室 · 教学关" else if (engine.infiniteMode) "第 ${engine.score + 1} 轮回" else "第 ${engine.levelIndex + 1}/30 层"
@@ -234,16 +273,16 @@ class GameView(
 
         // 中间状态条
         val chips = listOf(
-            "生命 ${engine.hp}/${engine.maxHp}" to Color(0xE0, 0x52, 0x52),
-            "理智 ${engine.sanity}" to Color(0xB0, 0x6B, 0xE0),
-            "金币 ${engine.coins}" to C_AMBER,
-            "进度 " + progressText() to Color(0x5A, 0xA8, 0xE0),
-            "行动力 ${engine.ap}" to Color(0x66, 0xBB, 0x6A)
+            "${t("生命", "HP")} ${engine.hp}/${engine.maxHp}" to Color(0xE0, 0x52, 0x52),
+            "${t("理智", "Sanity")} ${engine.sanity}" to Color(0xB0, 0x6B, 0xE0),
+            "${t("金币", "Coins")} ${engine.coins}" to C_AMBER,
+            "${t("进度", "Progress")} " + progressText() to Color(0x5A, 0xA8, 0xE0),
+            "${t("行动力", "AP")} ${engine.ap}" to Color(0x66, 0xBB, 0x6A)
         )
         val extraChips = ArrayList<Pair<String, Color>>()
-        if (engine.luck > 0) extraChips.add("幸运 ${engine.luck}" to Color(0xF3, 0xD3, 0x5E))
-        if (engine.shield > 0) extraChips.add("护盾 ${engine.shield}" to Color(0x90, 0xCA, 0xF9))
-        if (engine.dodge > 0) extraChips.add("闪避 ${engine.dodge}" to Color(0xB2, 0xDF, 0xDB))
+        if (engine.luck > 0) extraChips.add("${t("幸运", "Luck")} ${engine.luck}" to Color(0xF3, 0xD3, 0x5E))
+        if (engine.shield > 0) extraChips.add("${t("护盾", "Shield")} ${engine.shield}" to Color(0x90, 0xCA, 0xF9))
+        if (engine.dodge > 0) extraChips.add("${t("闪避", "Dodge")} ${engine.dodge}" to Color(0xB2, 0xDF, 0xDB))
         g.font = Font("Microsoft YaHei", Font.BOLD, 12)
         val all = chips + extraChips
         var total = 0
@@ -265,7 +304,7 @@ class GameView(
     private fun progressText(): String {
         val s = engine.stage
         return when (s.goal) {
-            GoalType.KILL_ALL, GoalType.BOSS -> "剩 ${engine.monsters.size} 只"
+            GoalType.KILL_ALL, GoalType.BOSS -> if (host.language == "en") "${engine.monsters.size} left" else "剩 ${engine.monsters.size} 只"
             GoalType.SURVIVE -> "${engine.turn}/${s.goalValue}"
             else -> "${engine.progress}/${s.goalValue}"
         }
@@ -307,12 +346,13 @@ class GameView(
             g.color = Color(0x0C, 0x0C, 0x0C, 150)
             g.fill(RoundRectangle2D.Float((cx - 72).toFloat(), (centerY + 70).toFloat(), 144f, 62f, 8f, 8f))
             g.font = Font("Microsoft YaHei", Font.BOLD, 13)
-            val nameW = g.fontMetrics.stringWidth(m.name)
+            val displayName = L10n.text(host.language, m.name)
+            val nameW = g.fontMetrics.stringWidth(displayName)
             g.color = Color(0xF0, 0xE0, 0xD0)
-            g.drawString(m.name, cx - nameW / 2, centerY + 84)
+            g.drawString(displayName, cx - nameW / 2, centerY + 84)
             g.font = Font("Microsoft YaHei", Font.PLAIN, 10)
             g.color = Color(0xA8, 0xA8, 0xA8)
-            val sk = "[${m.skill}]  ATK ${m.atk}"
+            val sk = "[${L10n.skill(host.language, m.skill)}]  ATK ${m.atk}"
             g.drawString(sk, cx - g.fontMetrics.stringWidth(sk) / 2, centerY + 99)
 
             // 血条
@@ -343,10 +383,18 @@ class GameView(
         g.color = Color(0x08, 0x08, 0x08, 160)
         g.fill(RoundRectangle2D.Float(x.toFloat(), y.toFloat(), w.toFloat(), 30f, 8f, 8f))
         val incoming = engine.previewIncoming()
-        val text = "本回合预计承伤 $incoming  ·  护盾 ${engine.shield}  ·  闪避 ${engine.dodge}  ·  点怪物切换目标  ·  空格结束回合"
+        val text = if (host.language == "en") "Incoming $incoming · Shield ${engine.shield} · Dodge ${engine.dodge} · Click a target · Space: end turn"
+            else "本回合预计承伤 $incoming  ·  护盾 ${engine.shield}  ·  闪避 ${engine.dodge}  ·  点怪物切换目标  ·  空格结束回合"
         g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
         g.color = if (incoming > engine.hp) Color(0xF0, 0x6A, 0x6A) else Color(0xC8, 0xC8, 0xC8)
         g.drawString(text, x + 14, y + 20)
+        if (host.gamepadName.isNotEmpty()) {
+            val pad = t("手柄 · L1/L2 目标/翻页 · A 确认 · X 出牌 · Y 结束", "Gamepad · L1/L2 target/page · A confirm · X play · Y end")
+            g.color = Color(0x8F, 0xC7, 0xDD)
+            g.font = Font("Microsoft YaHei", Font.PLAIN, 10)
+            g.drawString(pad, x + 14, y - 5)
+            g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
+        }
         if (engine.anomaly.isNotEmpty()) {
             g.color = Color(0xE0, 0x9A, 0x4A)
             val aw = g.fontMetrics.stringWidth(engine.anomalyDesc())
@@ -485,7 +533,7 @@ class GameView(
         if (n == 0) {
             g.font = Font("Microsoft YaHei", Font.PLAIN, 13)
             g.color = Color(0x8A, 0x8A, 0x8A)
-            val t = "手牌为空 · 结束回合会补满"
+            val t = t("手牌为空 · 结束回合会补满", "Empty hand · End turn to refill")
             g.drawString(t, (width - g.fontMetrics.stringWidth(t)) / 2, height - 150)
             return
         }
@@ -538,13 +586,13 @@ class GameView(
         g.draw(RoundRectangle2D.Double(px, py, pw, ph, 14.0, 14.0))
         g.font = Font("Microsoft YaHei", Font.BOLD, 15)
         g.color = Color(0xF2, 0xF2, 0xF2)
-        g.drawString(c.name, (px + 16).toFloat(), (py + 30).toFloat())
+        g.drawString(L10n.cardName(host.language, c.name), (px + 16).toFloat(), (py + 30).toFloat())
         g.font = Font("Microsoft YaHei", Font.PLAIN, 11)
         g.color = C_AMBER
-        g.drawString(c.rarity + " · " + c.category.label + " · " + c.cost + " 金", (px + 16).toFloat(), (py + 52).toFloat())
+        g.drawString("${L10n.rarity(host.language, c.rarity)} · ${L10n.category(host.language, c.category)} · ${c.cost} ${t("金", "coins")}", (px + 16).toFloat(), (py + 52).toFloat())
         g.color = Color(0xAA, 0xAA, 0xAA)
-        g.drawString("数值 " + c.v1 + " / " + c.v2 + "   幸运 " + c.luck + "   机制 " + (if (c.skill.isEmpty()) "无" else c.skill), (px + 16).toFloat(), (py + 74).toFloat())
-        val desc = c.desc
+        g.drawString("${t("数值", "Value")} ${c.v1} / ${c.v2}   ${t("幸运", "Luck")} ${c.luck}   ${t("机制", "Skill")} ${L10n.skill(host.language, c.skill)}", (px + 16).toFloat(), (py + 74).toFloat())
+        val desc = L10n.cardDesc(host.language, c)
         g.font = Font("Microsoft YaHei", Font.PLAIN, 11)
         g.color = Color(0xDD, 0xDD, 0xDD)
         var line = ""
@@ -556,7 +604,7 @@ class GameView(
         }
         if (line.isNotEmpty()) g.drawString(line, (px + 16).toFloat(), y.toFloat())
         g.color = Color(0xE8, 0xC5, 0x47, 200)
-        g.drawString("再次点击卡牌即可打出 · 点击别处取消", (px + 16).toFloat(), (py + ph - 12).toFloat())
+        g.drawString(t("再次点击卡牌即可打出 · 点击别处取消", "Tap the card again to play · Tap elsewhere to cancel"), (px + 16).toFloat(), (py + ph - 12).toFloat())
     }
 
     /** 怪物回合动画：每只怪前冲 + 伤害数字，播完再结算 */
@@ -633,19 +681,19 @@ class GameView(
         // 名称
         g.font = Font("Microsoft YaHei", Font.BOLD, 12)
         g.color = Color(0xF2, 0xF2, 0xF2)
-        val name = clip(c.name, g.fontMetrics, w - 16)
+        val name = clip(L10n.cardName(host.language, c.name), g.fontMetrics, w - 16)
         g.drawString(name, ((w - g.fontMetrics.stringWidth(name)) / 2).toFloat(), 104f)
 
         // 描述
         g.font = Font("Microsoft YaHei", Font.PLAIN, 9)
         g.color = Color(0xCF, 0xCF, 0xCF)
-        val d1 = clip(c.desc, g.fontMetrics, w - 14)
+        val d1 = clip(L10n.cardDesc(host.language, c), g.fontMetrics, w - 14)
         g.drawString(d1, 7f, 120f)
 
         // 类别与稀有度
         g.font = Font("Microsoft YaHei", Font.PLAIN, 9)
         g.color = Color(0xB5, 0xB5, 0xB5)
-        g.drawString(c.category.label + " · " + c.rarity, 7f, (h - 10).toFloat())
+        g.drawString(L10n.category(host.language, c.category) + " · " + L10n.rarity(host.language, c.rarity), 7f, (h - 10).toFloat())
 
         // 价格徽章
         g.color = Color(0x2A, 0x2A, 0x2A)
@@ -724,12 +772,12 @@ class GameView(
         // 左下：背包图标（道具与装备都在里面）
         drawBagButton(g, 14, height - 128, 54, 54)
         // 右下：结束回合
-        drawButton(g, width - 152, height - 120, 138, 44, "结束回合", "end", filled = true)
+        drawButton(g, width - 152, height - 120, 138, 44, t("结束回合", "End Turn"), "end", filled = true)
         // 底部极简提示：装备与幸运
         g.font = Font("Microsoft YaHei", Font.PLAIN, 10)
         g.color = Color(0xBD, 0xBD, 0xBD, 190)
-        val tip = "装备 ${engine.equipment.size}/${MAX_EQUIP} · 道具 ${engine.inventory.size}" +
-                (if (engine.luck > 0) " · 幸运 ${engine.luck}" else "")
+        val tip = "${t("装备", "Gear")} ${engine.equipment.size}/${MAX_EQUIP} · ${t("道具", "Items")} ${engine.inventory.size}" +
+                (if (engine.luck > 0) " · ${t("幸运", "Luck")} ${engine.luck}" else "")
         g.drawString(tip, 76, height - 96)
         if (bagHint.isNotEmpty()) {
             g.font = Font("Microsoft YaHei", Font.PLAIN, 11)
@@ -780,7 +828,8 @@ class GameView(
 
     private fun drawButton(g: Graphics2D, x: Int, y: Int, w: Int, h: Int, text: String, key: String, filled: Boolean = false) {
         val hover = hoverButton == key
-        val r = RoundRectangle2D.Float(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), 8f, 8f)
+        val bounce = if (hover && animationEnabled) (Math.sin(pulse * 2) * 2.0).toInt() else 0
+        val r = RoundRectangle2D.Float(x.toFloat(), (y + bounce).toFloat(), w.toFloat(), h.toFloat(), 8f, 8f)
         g.color = if (filled) {
             if (hover) Color(0xF3, 0xD3, 0x5E) else C_AMBER
         } else {
@@ -793,7 +842,8 @@ class GameView(
         g.font = Font("Microsoft YaHei", Font.BOLD, 12)
         g.color = if (filled) Color(0x14, 0x14, 0x14) else Color(0xEC, 0xEC, 0xEC)
         val fm = g.fontMetrics
-        g.drawString(text, x + (w - fm.stringWidth(text)) / 2, y + (h + fm.ascent - fm.descent) / 2)
+        val shown = L10n.text(host.language, text)
+        g.drawString(shown, x + (w - fm.stringWidth(shown)) / 2, y + bounce + (h + fm.ascent - fm.descent) / 2)
     }
 
     // ---------- 遮罩层 ----------
@@ -813,10 +863,13 @@ class GameView(
 
         g.font = Font("Microsoft YaHei", Font.BOLD, 22)
         g.color = C_AMBER
-        val title = "菜单"
+        val title = t("菜单", "Menu")
         g.drawString(title, (width - g.fontMetrics.stringWidth(title)) / 2, py + 46)
 
-        val items = listOf("继续" to "resume", "重来一次" to "restart", "选项" to "opts", "游玩教程" to "tutor", "退出至主界面" to "exit")
+        val items = listOf(
+            t("继续", "Resume") to "resume", t("重来一次", "Restart Run") to "restart", t("选项", "Options") to "opts",
+            t("游玩教程", "Tutorial") to "tutor", t("退出至主界面", "Exit to Menu") to "exit"
+        )
         var y = py + 68
         for ((t, k) in items) {
             val bw = pw - 60
@@ -856,15 +909,15 @@ class GameView(
 
         g.font = Font("Microsoft YaHei", Font.BOLD, 20)
         g.color = C_AMBER
-        g.drawString("背包", px + 24, py + 38)
+        g.drawString(t("背包", "Backpack"), px + 24, py + 38)
         g.font = Font("Microsoft YaHei", Font.PLAIN, 11)
         g.color = Color(0x8F, 0x8F, 0x8F)
-        g.drawString("装备 ${engine.equipment.size}/$MAX_EQUIP · 道具 ${engine.inventory.size} · 手牌 ${engine.hand.size}", px + 76, py + 37)
+        g.drawString("${t("装备", "Gear")} ${engine.equipment.size}/$MAX_EQUIP · ${t("道具", "Items")} ${engine.inventory.size} · ${t("手牌", "Hand")} ${engine.hand.size}", px + 76, py + 37)
 
         // ---- 装备槽 ----
         g.font = Font("Microsoft YaHei", Font.BOLD, 12)
         g.color = Color(0xCC, 0xCC, 0xCC)
-        g.drawString("装备", px + 24, py + 66)
+        g.drawString(t("装备", "Gear"), px + 24, py + 66)
         val tileW = (pw * 0.60 - 56) / 2
         var ty = py + 78
         for (i in 0 until MAX_EQUIP) {
@@ -968,10 +1021,10 @@ class GameView(
 
         g.font = Font("Microsoft YaHei", Font.BOLD, 20)
         g.color = C_AMBER
-        g.drawString("流浪商人", px + 26, py + 40)
+        g.drawString(t("流浪商人", "Wandering Merchant"), px + 26, py + 40)
         g.font = Font("Microsoft YaHei", Font.PLAIN, 12)
         g.color = Color(0xC8, 0xC8, 0xC8)
-        g.drawString("回合结束时他可能在走廊尽头出现 · 你有 ${engine.coins} 金 · 装备 ${engine.equipment.size}/${MAX_EQUIP}", px + 26, py + 62)
+        g.drawString("${t("回合结束时他可能在走廊尽头出现", "He appears when a turn ends")} · ${t("你有", "You have")} ${engine.coins} ${t("金", "coins")} · ${t("装备", "Gear")} ${engine.equipment.size}/${MAX_EQUIP}", px + 26, py + 62)
         if (shopHint.isNotEmpty()) {
             g.color = Color(0xE0, 0x80, 0x60)
             g.drawString(shopHint, px + 26, py + 82)

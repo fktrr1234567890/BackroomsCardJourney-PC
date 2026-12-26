@@ -8,6 +8,7 @@ import javax.swing.SwingUtilities
  * 桌面版入口。Swing 的单线程规则要求所有界面操作都回到 EDT。
  */
 fun main() {
+    GamepadManager.prepareNativePath()
     System.setProperty("awt.useSystemAAFontSettings", "on")
     System.setProperty("swing.aatext", "true")
     applyDarkLook()
